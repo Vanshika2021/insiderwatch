@@ -2,6 +2,7 @@
 
 silver_trades: one row per Form 4 non-derivative open-market purchase (P) or sale (S).
 silver_prices: Stooq daily close/volume per ticker, START_YEAR..END_YEAR.
+Trades need silver_prices (ticker choice and price_flag), so build prices first.
 
 Run on the master (user memory is capped at 3 GiB there):
   spark-submit --master 'local[4]' --deploy-mode client --driver-memory 1600m \
@@ -12,12 +13,18 @@ from functools import reduce
 
 from pyspark.sql import SparkSession, Window
 from pyspark.sql import functions as F
-from pyspark.sql.types import LongType, MapType, StringType, StructField, StructType
+from pyspark.sql.types import StringType, StructField, StructType
 
 import config
+from tickers import clean_symbol, pick_tickers, sec_tickers
 
 SEC_DATE = "dd-MMM-yyyy"  # e.g. 31-OCT-2025 (Spark parses month names case-insensitively)
-BAD_SYMBOLS = ["", "NONE", "N/A", "NA", "-"]
+PRICE_OUTLIER = 0.5    # trade price more than 50% away from that day's close
+VALUE_OUTLIER = 1e9    # shares * price above $1B: a total was entered as the price
+# Stooq closes are split-adjusted, so a trade made before a split is off by the split factor.
+# price/close within SPLIT_TOL of one of these (or its inverse, for reverse splits) is a split.
+SPLIT_FACTORS = [2, 3, 4, 5, 6, 8, 9, 10, 12, 15, 16, 20, 24, 25, 30, 32, 40, 50, 60, 80, 100]
+SPLIT_TOL = 0.10
 
 
 def read_tsv(spark, quarters, name):
@@ -29,17 +36,6 @@ def read_tsv(spark, quarters, name):
            .csv(f"{config.HDFS_RAW}/form345/{q}/{name}.tsv").withColumn("quarter", F.lit(q))
            for q in quarters]
     return reduce(lambda a, b: a.unionByName(b, allowMissingColumns=True), dfs)
-
-
-def read_tickers(spark):
-    """SEC company_tickers.json -> (cik, sec_ticker). A CIK can list several tickers;
-    keep the first one SEC lists (lowest key), which is the primary listing."""
-    entry = StructType([StructField("cik_str", LongType()), StructField("ticker", StringType())])
-    raw = spark.read.text(f"{config.HDFS_RAW}/tickers/", wholetext=True)
-    m = raw.select(F.explode(F.from_json("value", MapType(StringType(), entry))).alias("k", "v"))
-    w = Window.partitionBy("cik").orderBy(F.col("k").cast("int"))
-    return (m.select(F.col("v.cik_str").alias("cik"), F.upper("v.ticker").alias("sec_ticker"), "k")
-            .withColumn("rn", F.row_number().over(w)).where("rn = 1").drop("rn", "k"))
 
 
 def build_trades(spark, quarters):
@@ -55,7 +51,7 @@ def build_trades(spark, quarters):
                    (F.col("DOCUMENT_TYPE") == "4/A").alias("is_amendment"),
                    F.col("ISSUERCIK").cast("long").alias("issuer_cik"),
                    F.col("ISSUERNAME").alias("issuer_name"),
-                   F.upper(F.trim("ISSUERTRADINGSYMBOL")).alias("issuer_symbol"),
+                   clean_symbol(F.col("ISSUERTRADINGSYMBOL")).alias("issuer_symbol"),
                    (F.col("AFF10B5ONE") == "1").alias("aff_10b5_1")))
 
     # Joint filings list several reporting owners per accession. Keep one row per trade:
@@ -104,22 +100,50 @@ def build_trades(spark, quarters):
                .where(~F.col("grp_has_amend") | (F.col("rn") == 1))
                .drop("grp_has_amend", "rn"))
 
-    tickers = read_tickers(spark)
-    symbol_ok = F.col("issuer_symbol").isNotNull() & ~F.col("issuer_symbol").isin(BAD_SYMBOLS)
     trades = (tr.join(filings, "ACCESSION_NUMBER")
               .where(F.col("shares").isNotNull() & F.col("price").isNotNull())
-              .join(F.broadcast(tickers), F.col("issuer_cik") == tickers.cik, "left")
-              .withColumn("ticker", F.coalesce("sec_ticker", F.when(symbol_ok, F.col("issuer_symbol"))))
               .withColumn("value", F.col("shares") * F.col("price"))
-              .withColumnRenamed("ACCESSION_NUMBER", "accession_number"))
+              .withColumnRenamed("ACCESSION_NUMBER", "accession_number")).cache()
+
+    # Ticker per issuer CIK: SEC map tickers in SEC order, then symbols the issuer used on its
+    # filings (most used first); the first candidate with prices wins.
+    sym = (trades.where(F.col("issuer_symbol").isNotNull())
+           .groupBy(F.col("issuer_cik").alias("cik"), F.col("issuer_symbol").alias("ticker")).count()
+           .withColumn("rank", 1000 + F.row_number().over(
+               Window.partitionBy("cik").orderBy(F.desc("count"), "ticker")))
+           .select("cik", "ticker", "rank", F.lit("issuer_symbol").alias("source")))
+    sec = sec_tickers(spark).withColumn("source", F.lit("sec_map"))
+    issuers = trades.select(F.col("issuer_cik").alias("cik")).distinct()
+    cands = sec.join(issuers, "cik", "left_semi").unionByName(sym)
+    picked = pick_tickers(spark, cands).withColumnRenamed("cik", "issuer_cik").drop("has_prices")
+
+    # price_flag: compare the trade price with that day's Stooq close (split-adjusted).
+    closes = (spark.read.parquet(f"{config.HDFS_SILVER}/silver_prices")
+              .select("ticker", F.col("date").alias("trans_date"), F.col("close").alias("close_on_trans_date")))
+    ratio = F.col("price") / F.col("close_on_trans_date")
+    split = F.lit(None).cast("double")
+    for f in reversed(SPLIT_FACTORS):
+        for k in (float(f), 1.0 / f):
+            split = F.when(F.abs(ratio / k - 1) <= SPLIT_TOL, F.lit(k)).otherwise(split)
+    trades = (trades.join(F.broadcast(picked), "issuer_cik", "left")
+              .join(closes, ["ticker", "trans_date"], "left")
+              .withColumn("price_vs_close", ratio - 1)
+              .withColumn("split_factor", F.when(F.abs(ratio - 1) > PRICE_OUTLIER, split))
+              .withColumn("price_flag",
+                          F.when(F.col("value") > VALUE_OUTLIER, "value_outlier")
+                           .when(F.col("close_on_trans_date").isNull(), "no_close")
+                           .when(F.col("split_factor").isNotNull(), "split_adjusted")
+                           .when(F.abs("price_vs_close") > PRICE_OUTLIER, "price_outlier")
+                           .otherwise("ok")))
 
     return trades.select(
         "accession_number", "trans_sk", "filing_date", "period_of_report", "trans_date",
         "document_type", "is_amendment", "issuer_cik", "issuer_name", "issuer_symbol", "ticker",
+        "ticker_source",
         "owner_cik", "owner_name", "owner_title", "owner_role", "is_officer", "is_director",
         "is_ten_pct_owner", "is_other", "n_reporting_owners", "security_title", "trans_code",
-        "acquired_disposed", "shares", "price", "value", "shares_owned_after", "direct_indirect",
-        "aff_10b5_1", "quarter")
+        "acquired_disposed", "shares", "price", "value", "close_on_trans_date", "price_vs_close",
+        "split_factor", "price_flag", "shares_owned_after", "direct_indirect", "aff_10b5_1", "quarter")
 
 
 def build_prices(spark):
@@ -160,6 +184,10 @@ def main():
              .getOrCreate())
     spark.sparkContext.setLogLevel("WARN")
 
+    if "prices" in tables:
+        p = show("silver_prices", build_prices(spark))
+        p.write.mode("overwrite").partitionBy("year").parquet(f"{config.HDFS_SILVER}/silver_prices")
+
     if "trades" in tables:
         t = show("silver_trades", build_trades(spark, quarters))
         t.groupBy("trans_code", "owner_role").count().orderBy("trans_code", "owner_role").show()
@@ -167,11 +195,9 @@ def main():
               "| null trans_date:", t.where("trans_date IS NULL").count(),
               "| price == 0:", t.where("price = 0").count(),
               "| trans_date before 2000:", t.where("trans_date < '2000-01-01'").count())
+        t.groupBy("price_flag").count().orderBy("price_flag").show()
+        t.groupBy("ticker_source").count().orderBy("ticker_source").show()
         t.write.mode("overwrite").partitionBy("quarter").parquet(f"{config.HDFS_SILVER}/silver_trades")
-
-    if "prices" in tables:
-        p = show("silver_prices", build_prices(spark))
-        p.write.mode("overwrite").partitionBy("year").parquet(f"{config.HDFS_SILVER}/silver_prices")
 
     spark.stop()
 

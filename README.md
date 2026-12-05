@@ -44,6 +44,10 @@ All raw data lives under `/user/va2652_nyu_edu/insider/raw/`:
   ```
 
   Spot-check the scripts without the cluster: `cat in.tsv | python3 mapper.py | sort | python3 reducer.py`.
+- `jobs/tickers.py`: shared CIK-to-ticker picking (ship it with `--py-files config.py,jobs/tickers.py`).
+- `jobs/build_events.py`: builds `silver_events` (8-K and 8-K/A filings with item codes) from `form_idx` and `submissions`.
+- `jobs/returns.py`: builds `gold/event_returns` and `gold/trade_returns` (abnormal returns vs SPY). `--tables trades` needs YARN: `--master yarn --deploy-mode client --driver-memory 1g --executor-memory 4g --num-executors 4`.
+- `jobs/checks/returns_verify.py`: recomputes sample returns by hand and summarizes the gold tables.
 - `jobs/checks/routine_summary.py`: label counts per year for `routine/`, a Spark SQL recomputation of the reducer rule, and example insiders.
 - `jobs/checks/price_coverage.py`: `silver_prices` coverage per ticker and the trade-to-price match rate.
 

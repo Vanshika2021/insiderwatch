@@ -8,6 +8,7 @@ HDFS_RAW = f"{HDFS_HOME}/insider/raw"
 # Teammates have rwx here (HDFS ACLs); raw/ is read-only for them.
 HDFS_SHARED = f"{HDFS_HOME}/insider/shared"
 HDFS_SILVER = f"{HDFS_SHARED}/silver"
+HDFS_GOLD = f"{HDFS_SHARED}/gold"
 HDFS_MR_INPUT = f"{HDFS_SHARED}/mr_input"
 HDFS_ROUTINE = f"{HDFS_SHARED}/routine"
 
