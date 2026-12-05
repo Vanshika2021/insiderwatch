@@ -36,7 +36,7 @@ Sources: `raw/form345/<quarter>/` `SUBMISSION`, `REPORTINGOWNER` and `NONDERIV_T
 | `value` | double | `shares * price` |
 | `shares_owned_after` | double | `SHRS_OWND_FOLWNG_TRANS` |
 | `direct_indirect` | string | `D` or `I` |
-| `aff_10b5_1` | boolean | `AFF10B5ONE = '1'` (filer checked the Rule 10b5-1 plan box) |
+| `aff_10b5_1` | boolean | `AFF10B5ONE = '1'` (filer checked the Rule 10b5-1 plan box); null before 2023q1, when SEC added the column |
 | `quarter` | string | Partition column: the source data-set quarter |
 
 Rules:
@@ -45,6 +45,24 @@ Rules:
 - **Rows dropped:** a row is dropped if `shares` or `price` is null. Rows with price `0` are kept.
 - **Latest amendment:** the SEC data set doesn't link a 4/A to the accession number it amends. Filings are grouped by (`issuer_cik`, `owner_cik`, `period_of_report`). In a group that contains a 4/A, only the latest filing is kept (latest `filing_date`, ties broken by the highest accession number). In a group with no 4/A, every filing is kept, because one owner can file several original Form 4s for the same period. Amendments are matched only within the quarters read in one run.
 - **Joint filings:** one row per trade, not one per owner, so dollar volume isn't double-counted.
+- **Per-quarter reads:** each quarter's TSVs are read separately and combined by column name, because SUBMISSION gained a column in 2023q1.
+- **Typo dates:** dates such as year 0025 are kept as parsed (written with `datetimeRebaseModeInWrite=CORRECTED`). Readers should set `spark.sql.parquet.datetimeRebaseModeInRead=CORRECTED`.
+- **Known issue:** a few hundred trades have implausible `value` (over $1B), where a total dollar amount was entered as the price. They are not filtered yet.
+
+## mr_input
+
+Path: `mr_input/`. Tab-separated text with no header, built by `jobs/export_mr_input.py`. One line per distinct (`owner_cik`, `year`, `month`) of `trans_date`, for 2021–2025.
+
+## routine
+
+Path: `routine/part-*`. Tab-separated text with no header, built by `jobs/mr/` (Hadoop Streaming).
+
+| Column | Meaning |
+|---|---|
+| `owner_cik` | Insider |
+| `year` | Year Y the insider traded |
+| `label` | `insufficient_history` if Y−3 < 2021; `routine` if some calendar month was traded in each of Y−1, Y−2 and Y−3; otherwise `opportunistic` |
+| `months` | The calendar months that met the routine rule (comma-separated), or `-` |
 
 ## silver_prices
 

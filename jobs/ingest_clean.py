@@ -8,6 +8,7 @@ Run on the master (user memory is capped at 3 GiB there):
     --py-files config.py jobs/ingest_clean.py --quarters 2025q4
 """
 import argparse
+from functools import reduce
 
 from pyspark.sql import SparkSession, Window
 from pyspark.sql import functions as F
@@ -20,11 +21,14 @@ BAD_SYMBOLS = ["", "NONE", "N/A", "NA", "-"]
 
 
 def read_tsv(spark, quarters, name):
-    paths = [f"{config.HDFS_RAW}/form345/{q}/{name}.tsv" for q in quarters]
+    # One read per quarter, unioned by name: SEC added columns over time (e.g. AFF10B5ONE in
+    # 2023), and a multi-path CSV read would map every file onto the first file's header by
+    # position. Missing columns become null.
     # All columns as strings; quote="" because SEC TSVs are not quoted and names contain '"'.
-    return (spark.read.option("sep", "\t").option("header", True).option("quote", "")
-            .csv(paths)
-            .withColumn("quarter", F.regexp_extract(F.input_file_name(), r"/form345/(\d{4}q\d)/", 1)))
+    dfs = [spark.read.option("sep", "\t").option("header", True).option("quote", "")
+           .csv(f"{config.HDFS_RAW}/form345/{q}/{name}.tsv").withColumn("quarter", F.lit(q))
+           for q in quarters]
+    return reduce(lambda a, b: a.unionByName(b, allowMissingColumns=True), dfs)
 
 
 def read_tickers(spark):
@@ -151,6 +155,8 @@ def main():
 
     spark = (SparkSession.builder.appName("insiderwatch-ingest-clean")
              .config("spark.sql.sources.partitionOverwriteMode", "dynamic")
+             # A few filings have typo dates before 1582 (e.g. year 0025); store them as parsed.
+             .config("spark.sql.parquet.datetimeRebaseModeInWrite", "CORRECTED")
              .getOrCreate())
     spark.sparkContext.setLogLevel("WARN")
 
@@ -159,7 +165,8 @@ def main():
         t.groupBy("trans_code", "owner_role").count().orderBy("trans_code", "owner_role").show()
         print("null ticker:", t.where("ticker IS NULL").count(),
               "| null trans_date:", t.where("trans_date IS NULL").count(),
-              "| price == 0:", t.where("price = 0").count())
+              "| price == 0:", t.where("price = 0").count(),
+              "| trans_date before 2000:", t.where("trans_date < '2000-01-01'").count())
         t.write.mode("overwrite").partitionBy("quarter").parquet(f"{config.HDFS_SILVER}/silver_trades")
 
     if "prices" in tables:

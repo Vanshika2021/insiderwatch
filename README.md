@@ -33,4 +33,16 @@ All raw data lives under `/user/va2652_nyu_edu/insider/raw/`:
     jobs/ingest_clean.py --quarters 2025q4 --tables trades
   ```
 
-  Use `--tables prices` to build the price table. Two cluster quirks matter here. First, each user on the master is capped at 3 GiB of memory, so a larger driver gets killed (exit 137). Second, the default deploy mode is `cluster`, so `--deploy-mode client` must be given explicitly.
+  Use `--tables prices` to build the price table, and `--quarters 2021q1,...,2025q4` for several quarters (read together so amendments match across quarters).
+- `jobs/export_mr_input.py`: writes the slim `owner_cik  year  month` TSV to `insider/shared/mr_input/` (same `spark-submit` flags).
+- `jobs/mr/mapper.py`, `jobs/mr/reducer.py`: Hadoop Streaming job that labels insider-years routine, opportunistic or insufficient_history. Run it from `jobs/mr/`:
+
+  ```bash
+  S=/user/va2652_nyu_edu/insider/shared; hdfs dfs -rm -r -f $S/routine
+  mapred streaming -D mapreduce.job.reduces=4 -files mapper.py,reducer.py -cmdenv MIN_YEAR=2021 \
+    -input $S/mr_input/part-* -output $S/routine -mapper "python3 mapper.py" -reducer "python3 reducer.py"
+  ```
+
+  Spot-check the scripts without the cluster: `cat in.tsv | python3 mapper.py | sort | python3 reducer.py`.
+
+Two cluster quirks matter for the Spark jobs. First, each user on the master is capped at 3 GiB of memory, so a larger driver gets killed (exit 137). Second, the default deploy mode is `cluster`, so `--deploy-mode client` must be given explicitly.
