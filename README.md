@@ -47,6 +47,16 @@ All raw data lives under `/user/va2652_nyu_edu/insider/raw/`:
 - `jobs/tickers.py`: shared CIK-to-ticker picking (ship it with `--py-files config.py,jobs/tickers.py`).
 - `jobs/build_events.py`: builds `silver_events` (8-K and 8-K/A filings with item codes) from `form_idx` and `submissions`.
 - `jobs/returns.py`: builds `gold/event_returns` and `gold/trade_returns` (abnormal returns vs SPY). `--tables trades` needs YARN: `--master yarn --deploy-mode client --driver-memory 1g --executor-memory 4g --num-executors 4`.
+- `jobs/alerts.py`: builds `gold/alerts` (trade → next 8-K link, routine label, winsorized returns, `rule_score` and Isolation Forest `ml_score`). It needs scikit-learn, pandas and pyarrow, which the cluster lacks. Install them once into your home directory on the master, then run on YARN:
+
+  ```bash
+  python3 -m pip install --target ~/iw_pylibs numpy==1.26.4 pandas==2.2.3 pyarrow==17.0.0 scipy==1.13.1 scikit-learn==1.5.2
+  (cd ~/iw_pylibs && zip -qr ~/iw_pylibs.zip .)
+  PYTHONPATH=~/iw_pylibs spark-submit --master yarn --deploy-mode client --driver-memory 1g \
+    --executor-memory 4g --num-executors 4 --archives ~/iw_pylibs.zip#pylibs \
+    --conf spark.executorEnv.PYTHONPATH=pylibs --py-files config.py,jobs/returns.py jobs/alerts.py
+  ```
+- `jobs/checks/alerts_summary.py`: score distributions, top 20 by each score, top-500 overlap.
 - `jobs/checks/returns_verify.py`: recomputes sample returns by hand and summarizes the gold tables.
 - `jobs/checks/routine_summary.py`: label counts per year for `routine/`, a Spark SQL recomputation of the reducer rule, and example insiders.
 - `jobs/checks/price_coverage.py`: `silver_prices` coverage per ticker and the trade-to-price match rate.

@@ -7,6 +7,7 @@ Tables are Parquet under `/user/va2652_nyu_edu/insider/shared/` (teammates have 
 | silver | `silver_prices`, `silver_trades` | `jobs/ingest_clean.py` (prices first; trades read them) |
 | silver | `silver_events` | `jobs/build_events.py` |
 | gold | `event_returns`, `trade_returns` | `jobs/returns.py` |
+| gold | `alerts` | `jobs/alerts.py` (YARN; needs `~/iw_pylibs.zip`) |
 
 CIK-to-ticker mapping (`jobs/tickers.py`) is shared: each CIK gets a list of candidate tickers, and the first candidate (in the order given per table) that has rows in `silver_prices` wins. If no candidate has prices, the first candidate is kept.
 
@@ -140,3 +141,75 @@ Partitioned by `quarter`. One row per `silver_trades` row with a `ticker` and a 
 
 - **Base:** the close on day 0 (the trade day), so windows are (0, +5], (0, +20] and (0, +60] and measure what happens after the trade.
 - **Columns:** `accession_number`, `trans_sk`, `ticker`, `issuer_cik`, `issuer_name`, `owner_cik`, `owner_name`, `owner_role`, `trans_code`, `trans_date`, `day0_date`, `shares`, `price`, `value`, `price_flag`, `aff_10b5_1`, then `ret_k`, `spy_ret_k` and `ar_k` for k = 5, 20, 60, then `quarter`.
+
+## Gold: alerts
+
+Path: `gold/alerts/`, partitioned by `quarter`. Built by `jobs/alerts.py`.
+
+Grain: one row per `trade_returns` row, i.e. every trade except those flagged `price_outlier` or `value_outlier`. Every row has both scores.
+
+### Linking a trade to an 8-K
+
+- **Which 8-Ks:** the same issuer's (`issuer_cik` = event `cik`) 8-K and 8-K/A filings, filed 1–30 trading days after `trans_date`.
+- **How days are counted:** both dates are mapped to day 0 on SPY's calendar (the next trading day if the date isn't one). `days_to_event` = event day 0 − trade day 0.
+- **Which 8-K is kept:** the nearest material one if any, otherwise the nearest. Ties go to the lower accession number.
+- **8-Ks without prices** can still be linked; their `event_ar_5` and `event_material` are null.
+- **Trades with no 8-K in the window** have null event columns, and `direction_match` is false.
+
+### Columns
+
+| Column | Type | Rule |
+|---|---|---|
+| `accession_number`, `trans_sk` | string, long | Trade key (from `trade_returns`) |
+| `ticker`, `issuer_cik`, `issuer_name`, `owner_cik`, `owner_name`, `owner_role`, `trans_code`, `trans_date`, `day0_date`, `shares`, `price`, `value`, `price_flag`, `aff_10b5_1` | | From `trade_returns` |
+| `insider_median_value` | double | Median `value` of all of this `owner_cik`'s trades in `trade_returns` (2021–2025; uses later trades too) |
+| `value_vs_median` | double | `(value + 1) / (insider_median_value + 1)` |
+| `label` | string | `routine/` label on (`owner_cik`, year of `trans_date`); missing → `insufficient_history` |
+| `ar_5`, `ar_20`, `ar_60` | double | Trade abnormal returns, **winsorized** at the 1st/99th percentile |
+| `days_to_event` | int | Trading days from trade to linked 8-K (1–30), or null |
+| `event_accession`, `event_form`, `event_filing_date`, `event_items` | | The linked 8-K |
+| `event_ar_5` | double | The 8-K's `ar_5` from `event_returns`, **winsorized** at the 1st/99th percentile (over linked trades) |
+| `event_material` | boolean | The 8-K's `material` from `event_returns` (raw cutoff 16.6%) |
+| `direction_match` | boolean | `(P and event_ar_5 > 0) or (S and event_ar_5 < 0)`; false when there's no linked 8-K or no `event_ar_5` |
+| `rs_event`, `rs_proximity`, `rs_size`, `rs_role`, `rs_history`, `rs_10b5_1` | double | `rule_score` parts (below) |
+| `rule_score` | double | Sum of the parts, clamped to 0–100 |
+| `ml_anomaly` | double | Isolation Forest anomaly score, `-score_samples`; higher = more unusual |
+| `ml_score` | double | `100 * percent_rank(ml_anomaly)`, 0–100 |
+| `quarter` | string | Partition column |
+
+### rule_score weights
+
+| Part | Points | Rule |
+|---|---:|---|
+| `rs_event` | **40** | Linked 8-K is material and `direction_match` |
+| | 10 | Linked 8-K is material, opposite direction |
+| | 0 | Otherwise |
+| `rs_proximity` | 0–15 | `15 * (31 - days_to_event) / 30`: 15 at day 1, 0.5 at day 30, 0 with no linked 8-K |
+| `rs_size` | 0–15 | `15 * clip(log2(value_vs_median) / 4, 0, 1)`: 0 at or below the insider's median, 15 at 16× or more |
+| `rs_role` | 0–15 | officer 15, director 10, 10% owner 5, other 0 |
+| `rs_history` | −10 to +15 | opportunistic +15, insufficient_history 0, routine −10 |
+| `rs_10b5_1` | −15 or 0 | −15 if `aff_10b5_1` (filer checked the 10b5-1 plan box); 0 if false or null (before 2023) |
+
+The positive parts add up to 100. The total is clamped to 0–100.
+
+### ml_score
+
+- **Model:** scikit-learn `IsolationForest(n_estimators=200, max_samples=256, random_state=42)`.
+- **Training data:** a random sample of 100,000 alerts, fit on the driver.
+- **Scoring:** the fitted model is broadcast to the workers, which score every row in a pandas UDF.
+
+Features:
+
+| Feature | Definition |
+|---|---|
+| `log_value` | `log10(value + 1)` |
+| `log_value_vs_median` | `log2(value_vs_median)` |
+| `days_to_event_f` | `days_to_event`, or 31 if no linked 8-K |
+| `event_abs_ar_5` | `abs(event_ar_5)`, or 0 |
+| `material_f`, `direction_match_f` | 0/1 |
+| `is_officer_f`, `is_director_f`, `is_ten_pct_f` | One-hot `owner_role` (other = all 0) |
+| `is_purchase` | 1 for P, 0 for S |
+| `is_opportunistic`, `is_routine` | One-hot `label` (insufficient_history = both 0) |
+| `aff_10b5_1_f` | 0/1 (null → 0) |
+
+The cluster has no scikit-learn, pandas or pyarrow. `jobs/alerts.py` uses them from `~/iw_pylibs` on the driver, and from `~/iw_pylibs.zip`, shipped with `--archives`, on the executors (see README).
