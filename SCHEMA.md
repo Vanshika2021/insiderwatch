@@ -61,8 +61,8 @@ Path: `routine/part-*`. Tab-separated text with no header, built by `jobs/mr/` (
 |---|---|
 | `owner_cik` | Insider |
 | `year` | Year Y the insider traded |
-| `label` | `insufficient_history` if Y−3 < 2021; `routine` if some calendar month was traded in each of Y−1, Y−2 and Y−3; otherwise `opportunistic` |
-| `months` | The calendar months that met the routine rule (comma-separated), or `-` |
+| `label` | `insufficient_history` if Y−3 < 2021 or there are no trades in any one of Y−1, Y−2 and Y−3; otherwise `routine` if some calendar month is common to all three, else `opportunistic` |
+| `months` | The calendar months common to Y−1, Y−2 and Y−3 (comma-separated), or `-` |
 
 ## silver_prices
 

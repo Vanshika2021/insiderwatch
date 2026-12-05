@@ -1,6 +1,6 @@
 # Phase 2 run: routine vs opportunistic insiders (MapReduce)
 
-Run on 2026-12-05 on `nyu-dataproc-m`.
+Run on 2026-12-05 on `nyu-dataproc-m`. Updated the same day with the revised rule below. Only the MapReduce step was rerun; `silver_trades` and `mr_input` were not rebuilt.
 
 ## Pipeline
 
@@ -8,18 +8,18 @@ Run on 2026-12-05 on `nyu-dataproc-m`.
 |---|---|---|---|
 | 1 | Rebuild `silver_trades` for 2021q1–2025q4 | `jobs/ingest_clean.py --quarters 2021q1,…,2025q4 --tables trades` (`local[4]`, client, 1600m) | **574,040 rows**, 20 quarter partitions |
 | 2 | Slim MR input | `jobs/export_mr_input.py --start 2021 --end 2025` | 191,697 distinct `owner_cik  year  month` lines, 43,948 insiders, in `shared/mr_input/` |
-| 3–4 | Hadoop Streaming | `mapred streaming … -mapper "python3 mapper.py" -reducer "python3 reducer.py" -cmdenv MIN_YEAR=2021`, 4 reducers on YARN, `job_1788279331828_14356` | 90,681 insider-year labels in `shared/routine/` |
+| 3–4 | Hadoop Streaming | `mapred streaming … -mapper "python3 mapper.py" -reducer "python3 reducer.py" -cmdenv MIN_YEAR=2021`, 4 reducers on YARN, `job_1788279331828_14359` | 90,681 insider-year labels in `shared/routine/` |
 
 Rule for an insider in year Y (evaluated for every year the insider traded):
-- If Y−3 < 2021, the label is `insufficient_history`.
-- Otherwise, if some calendar month has trades in Y−1, Y−2 and Y−3, the label is `routine`.
-- Otherwise the label is `opportunistic`.
+- If Y−3 < 2021, or the insider has no trades in any one of Y−1, Y−2 and Y−3, the label is `insufficient_history`.
+- If they traded in all three prior years and some calendar month is common to all three, the label is `routine`.
+- If they traded in all three prior years but no month is common, the label is `opportunistic`.
 
-Output line format: `owner_cik  year  label  months`, where `months` lists the calendar months that met the rule, or `-` if none.
+Output line format: `owner_cik  year  label  months`, where `months` lists the calendar months common to Y−1, Y−2 and Y−3, or `-`.
 
 Checks:
 - **Hadoop counters:** 191,697 map inputs and 191,697 map outputs, with 0 malformed lines. Reduce groups were 43,948, one per insider.
-- **Independent recomputation:** the same rule written in Spark SQL (self-joins over `mr_input`) gives 90,681 rows and **0 mismatches** against the MapReduce output.
+- **Independent recomputation:** `jobs/checks/routine_summary.py` recomputes the rule in Spark SQL over `mr_input`. It gives 90,681 rows and **0 mismatches** against the MapReduce output.
 
 ## silver_trades 2021q1–2025q4
 
@@ -44,30 +44,36 @@ Checks:
 | 2021 | 0 | 0 | 20,749 | 20,749 |
 | 2022 | 0 | 0 | 17,630 | 17,630 |
 | 2023 | 0 | 0 | 17,785 | 17,785 |
-| 2024 | 1,756 | 15,993 | 0 | 17,749 |
-| 2025 | 1,795 | 14,973 | 0 | 16,768 |
-| **All** | **3,551** | **30,966** | **56,164** | **90,681** |
+| 2024 | 1,756 | 2,294 | 13,699 | 17,749 |
+| 2025 | 1,795 | 2,147 | 12,826 | 16,768 |
+| **All** | **3,551** | **4,441** | **82,689** | **90,681** |
 
-With data starting in 2021, only 2024 and 2025 can be labeled. In those two years, about 10% of insider-years are routine.
+What the numbers show:
+- **Who gets a label:** only 2024 and 2025 can be labeled. In those years, 4,050 and 3,942 insiders traded in all three prior years.
+- **Routine share:** among those insiders, 43% in 2024 and 46% in 2025 are `routine`.
+- **Effect of the rule change:** the old rule called anyone with a gap `opportunistic`. The new rule moved 26,525 insider-years in 2024–2025 from `opportunistic` to `insufficient_history`. `routine` counts are unchanged.
 
 ## 5 example insiders
 
 `History` lists the months traded in each year, as `year:months`. `Value` is the total trade value in that year.
 
-| owner_cik | Insider | Role | Issuer | Year | Label | Matching months | Trades (buys) | Value | History |
+| owner_cik | Insider | Role | Issuer | Year | Label | Common months | Trades (buys) | Value | History |
 |---|---|---|---|---|---|---|---|---|---|
 | 1207097 | STAHL MURRAY | officer | RENN Fund, Inc. | 2025 | routine | 1–12 | 1,865 (1,865) | $0.80M | Every month of 2021–2025 |
 | 1666120 | Cannon-Brookes Michael | officer | Atlassian Corp | 2025 | routine | 10, 11, 12 | 1,646 (0) | $395.56M | 2022: 10–12; 2023–2025: every month |
 | 1264473 | Liuzza Nicholas Reyland JR | officer | Beeline Holdings, Inc. | 2025 | opportunistic | – | 193 (191) | $1.87M | 2021: 5; 2022: 3,4; 2023: 3; 2024: 12; 2025: 3–6 |
-| 1580144 | Pleasant Lake Partners LLC | 10% owner | 1 800 FLOWERS COM INC | 2025 | opportunistic | – | 196 (182) | $76.82M | 2023: 9–12; 2024: 1,2; 2025: 1–7,10 |
-| 1666120 | Cannon-Brookes Michael | officer | Atlassian Corp | 2023 | insufficient_history | – | 1,673 (0) | $369.83M | 2023 − 3 = 2020, before the data starts |
+| 1484148 | Turtle Creek Asset Management Inc. | 10% owner | JELD-WEN Holding, Inc. | 2025 | opportunistic | – | 118 (118) | $10.76M | 2022: 3,4,6,8–12; 2023: 1,3,5,12; 2024: 1,2,11; 2025: 1–5 |
+| 1700548 | GARCIA ERNEST C. III | officer | CARVANA CO. | 2025 | insufficient_history | – | 1,991 (0) | $342.47M | 2022: 4; 2023: none; 2024: 3,4,5; 2025: 5–10 |
 
 How the examples were picked:
 - **Routine:** the 2025 insiders with the most trades.
 - **Opportunistic:** the 2025 insiders with the most buys.
-- **Insufficient history:** the 2023 insider with the most trades.
+- **Insufficient history:** the 2025 insider with the most trades.
 
-Cannon-Brookes shows a limit of the rule. A steady seller who started in October 2022 only matches on October–December in 2025. Liuzza bought in March in 2022, 2023 and 2025 but not in 2024, so 2025 is opportunistic.
+Why each example got its label:
+- **Liuzza:** traded in each of 2022–2024, but in different months (2022: 3,4; 2023: 3; 2024: 12), so no month is common and 2025 is opportunistic.
+- **Turtle Creek:** traded every year, but 2024's months (1, 2, 11) share nothing with both 2022 and 2023, so 2025 is opportunistic.
+- **Garcia:** a heavy seller with no trades in 2023, so 2025 is insufficient_history. Under the old rule it was opportunistic.
 
 ## Issues found (not fixed)
 

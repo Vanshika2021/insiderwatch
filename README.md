@@ -44,5 +44,9 @@ All raw data lives under `/user/va2652_nyu_edu/insider/raw/`:
   ```
 
   Spot-check the scripts without the cluster: `cat in.tsv | python3 mapper.py | sort | python3 reducer.py`.
+- `jobs/checks/routine_summary.py`: label counts per year for `routine/`, a Spark SQL recomputation of the reducer rule, and example insiders.
+- `jobs/checks/price_coverage.py`: `silver_prices` coverage per ticker and the trade-to-price match rate.
+
+Run results are in `runs/`.
 
 Two cluster quirks matter for the Spark jobs. First, each user on the master is capped at 3 GiB of memory, so a larger driver gets killed (exit 137). Second, the default deploy mode is `cluster`, so `--deploy-mode client` must be given explicitly.

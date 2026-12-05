@@ -6,9 +6,9 @@ Out: owner_cik \t year \t label \t months, one line per year the insider traded,
      are the calendar months traded in each of Y-1, Y-2 and Y-3 (comma-separated, '-' if none).
 
 Rule for year Y:
-  Y-3 < MIN_YEAR                                   -> insufficient_history
-  some month m traded in all of Y-1, Y-2 and Y-3   -> routine
-  otherwise                                        -> opportunistic
+  Y-3 < MIN_YEAR, or no trades in any one of Y-1, Y-2, Y-3   -> insufficient_history
+  traded in all three, some month m common to all three      -> routine
+  traded in all three, no common month                       -> opportunistic
 MIN_YEAR (first year of data) comes from the environment, e.g. -cmdenv MIN_YEAR=2021.
 """
 import os
@@ -19,11 +19,11 @@ MIN_YEAR = int(os.environ.get("MIN_YEAR", "2021"))
 
 def emit(cik, months_by_year):
     for y in sorted(months_by_year):
-        if y - 3 < MIN_YEAR:
+        prior = [months_by_year.get(y - k) for k in (1, 2, 3)]
+        if y - 3 < MIN_YEAR or not all(prior):
             label, common = "insufficient_history", set()
         else:
-            common = (months_by_year.get(y - 1, set()) & months_by_year.get(y - 2, set())
-                      & months_by_year.get(y - 3, set()))
+            common = prior[0] & prior[1] & prior[2]
             label = "routine" if common else "opportunistic"
         months = ",".join(str(m) for m in sorted(common)) or "-"
         print(f"{cik}\t{y}\t{label}\t{months}")
