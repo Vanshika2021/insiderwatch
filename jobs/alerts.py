@@ -6,7 +6,9 @@ One row per trade in trade_returns (price_outlier / value_outlier already exclud
   - direction_match: (P and event_ar_5 > 0) or (S and event_ar_5 < 0)
   - routine label on (owner_cik, year(trans_date)), missing -> insufficient_history
   - ar_* winsorized at the 1st / 99th percentile
-  - rule_score (0-100, weights below and in SCHEMA.md) and ml_score (Isolation Forest)
+  - rule_score (0-100, weights below and in SCHEMA.md) and ml_score (Isolation Forest, trades of
+    at least ML_MIN_VALUE only); strong_alert when both are high
+Also writes gold/alerts_by_filing: one row per (owner_cik, issuer_cik, accession_number).
 
 Needs scikit-learn / pandas / pyarrow (not installed on the cluster): build ~/iw_pylibs.zip
 (see README) and run on YARN:
@@ -29,7 +31,9 @@ from returns import EXCLUDED_FLAGS, calendar
 LINK_DAYS = 30
 WINSOR = (0.01, 0.99)
 ML_SAMPLE = 100_000
+ML_MIN_VALUE = 10_000   # smaller trades are not trained on or scored (ml_score null)
 SEED = 42
+STRONG_RULE, STRONG_ML = 70, 95
 
 # rule_score weights (also in SCHEMA.md). Positive parts sum to 100; the total is clamped to 0..100.
 W_MATERIAL_MATCH = 40   # linked event is material and moves in the trade's direction
@@ -81,8 +85,8 @@ def add_rule_score(df):
                         .when(material, W_MATERIAL_ONLY).otherwise(0))
           .withColumn("rs_proximity", F.when(F.col("days_to_event").isNotNull(),
                       W_PROXIMITY * (LINK_DAYS + 1 - F.col("days_to_event")) / LINK_DAYS).otherwise(0.0))
-          .withColumn("rs_size", W_SIZE * F.least(F.lit(1.0), F.greatest(F.lit(0.0),
-                      F.log2(F.col("value_vs_median")) / SIZE_FULL_LOG2)))
+          .withColumn("rs_size", F.coalesce(W_SIZE * F.least(F.lit(1.0), F.greatest(F.lit(0.0),
+                      F.log2(F.col("value_vs_median")) / SIZE_FULL_LOG2)), F.lit(0.0)))  # no history: neutral
           .withColumn("rs_role", F.coalesce(F.element_at(F.create_map(*[x for k, v in W_ROLE.items() for x in (F.lit(k), F.lit(v))]),
                                                           F.col("owner_role")), F.lit(0)))
           .withColumn("rs_history", F.element_at(F.create_map(*[x for k, v in W_HISTORY.items() for x in (F.lit(k), F.lit(v))]),
@@ -96,7 +100,8 @@ def add_rule_score(df):
 def add_features(df):
     b = lambda c: F.coalesce(F.col(c).cast("double"), F.lit(0.0))
     return (df.withColumn("log_value", F.log10(F.col("value") + 1))
-            .withColumn("log_value_vs_median", F.log2(F.col("value_vs_median")))
+            # one-sided: only above the insider's usual size counts; no prior history = neutral (0)
+            .withColumn("log_value_vs_median", F.log2(F.greatest(F.lit(1.0), F.coalesce("value_vs_median", F.lit(1.0)))))
             .withColumn("days_to_event_f", F.coalesce(F.col("days_to_event").cast("double"), F.lit(LINK_DAYS + 1.0)))
             .withColumn("event_abs_ar_5", F.coalesce(F.abs("event_ar_5"), F.lit(0.0)))
             .withColumn("material_f", b("event_material")).withColumn("direction_match_f", b("direction_match"))
@@ -110,8 +115,11 @@ def add_features(df):
 
 
 def add_ml_score(spark, df):
-    n = df.count()
-    sample = df.select(*FEATURES).sample(False, min(1.0, 1.3 * ML_SAMPLE / n), SEED).limit(ML_SAMPLE).toPandas()
+    df = df.withColumn("ml_eligible", F.col("value") >= ML_MIN_VALUE)
+    elig = df.where("ml_eligible")
+    n = elig.count()
+    print(f"ml eligible (value >= {ML_MIN_VALUE:,}): {n:,} of {df.count():,}")
+    sample = elig.select(*FEATURES).sample(False, min(1.0, 1.3 * ML_SAMPLE / n), SEED).limit(ML_SAMPLE).toPandas()
     model = IsolationForest(n_estimators=200, max_samples=256, random_state=SEED, n_jobs=1).fit(sample[FEATURES].values)
     print(f"isolation forest fit on {len(sample):,} rows, {len(FEATURES)} features")
     bc = spark.sparkContext.broadcast(pickle.dumps(model))
@@ -121,8 +129,28 @@ def add_ml_score(spark, df):
         m = pickle.loads(bc.value)
         return pd.Series(-m.score_samples(feats[FEATURES].to_numpy(dtype=np.float64)))
 
-    df = df.withColumn("ml_anomaly", anomaly(F.struct(*FEATURES)))
-    return df.withColumn("ml_score", F.round(100 * F.percent_rank().over(Window.orderBy("ml_anomaly")), 2))
+    df = df.withColumn("ml_anomaly", F.when(F.col("ml_eligible"), anomaly(F.struct(*FEATURES))))
+    rank = F.percent_rank().over(Window.partitionBy("ml_eligible").orderBy("ml_anomaly"))
+    return df.withColumn("ml_score", F.when(F.col("ml_eligible"), F.round(100 * rank, 2))).drop("ml_eligible")
+
+
+def by_filing(a):
+    """One row per Form 4 filing per insider: lots summed, best scores, and the linked 8-K of the
+    highest rule_score lot."""
+    ev = F.struct("rule_score", "event_accession", "event_form", "event_filing_date", "event_items",
+                  "event_ar_5", "event_material", "days_to_event", "direction_match")
+    return (a.groupBy("owner_cik", "issuer_cik", "accession_number")
+            .agg(F.first("owner_name").alias("owner_name"), F.first("owner_role").alias("owner_role"),
+                 F.first("issuer_name").alias("issuer_name"), F.first("ticker").alias("ticker"),
+                 F.concat_ws(",", F.sort_array(F.collect_set("trans_code"))).alias("trans_codes"),
+                 F.min("trans_date").alias("first_trans_date"), F.max("trans_date").alias("last_trans_date"),
+                 F.count("*").alias("n_trades"), F.sum("shares").alias("total_shares"),
+                 F.sum("value").alias("total_value"), F.first("label").alias("label"),
+                 F.max(F.coalesce(F.col("aff_10b5_1").cast("int"), F.lit(0))).cast("boolean").alias("any_aff_10b5_1"),
+                 F.max("rule_score").alias("max_rule_score"), F.max("ml_score").alias("max_ml_score"),
+                 F.max(F.col("strong_alert").cast("int")).cast("boolean").alias("strong_alert"),
+                 F.max(ev).alias("ev"), F.first("quarter").alias("quarter"))
+            .select("*", "ev.*").drop("ev", "rule_score"))
 
 
 def main():
@@ -154,15 +182,20 @@ def main():
                        | ((F.col("trans_code") == "S") & (F.col("event_ar_5") < 0)))
     df = df.withColumn("direction_match", F.coalesce("direction_match", F.lit(False)))
 
-    # 5. rule score; size is relative to the insider's median trade value over all their trades
-    med = tr.groupBy("owner_cik").agg(F.percentile_approx("value", 0.5).alias("insider_median_value"))
-    df = (df.join(F.broadcast(med), "owner_cik", "left")
-          .withColumn("value_vs_median", (F.col("value") + 1) / (F.col("insider_median_value") + 1)))
+    # 5. rule score; size is relative to the insider's median trade value, point-in-time: only that
+    # insider's trades on earlier dates (strictly before trans_date). No history -> null (neutral).
+    hist = Window.partitionBy("owner_cik").orderBy(F.datediff("trans_date", F.lit("1970-01-01"))) \
+                 .rangeBetween(Window.unboundedPreceding, -1)
+    df = (df.withColumn("insider_median_value", F.percentile_approx("value", 0.5, 10000).over(hist))
+          .withColumn("value_vs_median", F.when(F.col("insider_median_value") > 0,
+                                                F.col("value") / F.col("insider_median_value"))))
     df = add_rule_score(df)
 
     # 6. ml score
     df = add_features(df).cache()
     df = add_ml_score(spark, df)
+    df = df.withColumn("strong_alert", F.coalesce((F.col("rule_score") >= STRONG_RULE) & (F.col("ml_score") >= STRONG_ML),
+                                                  F.lit(False)))
 
     out = df.select(
         "accession_number", "trans_sk", "ticker", "issuer_cik", "issuer_name", "owner_cik", "owner_name",
@@ -170,9 +203,12 @@ def main():
         "value_vs_median", "price_flag", "aff_10b5_1", "label", "ar_5", "ar_20", "ar_60",
         "days_to_event", "event_accession", "event_form", "event_filing_date", "event_items", "event_ar_5",
         "event_material", "direction_match", "rs_event", "rs_proximity", "rs_size", "rs_role", "rs_history",
-        "rs_10b5_1", "rule_score", "ml_anomaly", "ml_score", "quarter")
+        "rs_10b5_1", "rule_score", "ml_anomaly", "ml_score", "strong_alert", "quarter")
     out.write.mode("overwrite").partitionBy("quarter").parquet(f"{config.HDFS_GOLD}/alerts")
-    print(f"\n===== alerts written: {spark.read.parquet(f'{config.HDFS_GOLD}/alerts').count():,} rows")
+    a = spark.read.parquet(f"{config.HDFS_GOLD}/alerts")
+    print(f"\n===== alerts written: {a.count():,} rows")
+    by_filing(a).write.mode("overwrite").partitionBy("quarter").parquet(f"{config.HDFS_GOLD}/alerts_by_filing")
+    print(f"===== alerts_by_filing written: {spark.read.parquet(f'{config.HDFS_GOLD}/alerts_by_filing').count():,} rows")
     spark.stop()
 
 

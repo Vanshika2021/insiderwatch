@@ -1,5 +1,6 @@
-"""Summarize gold/alerts: score distributions, top 20 by each score, top-500 overlap, and how many
-top alerts are direction-matched material events.
+"""Summarize gold/alerts and gold/alerts_by_filing: score distributions, top 20 by each score, top 20
+strong alerts by filing, top-500 overlap, score correlation, and how many top alerts are
+direction-matched material events.
 
   PYTHONPATH=~/iw_pylibs spark-submit --master yarn --deploy-mode client --driver-memory 1g \
     --py-files config.py jobs/checks/alerts_summary.py
@@ -13,7 +14,9 @@ TOP = 500
 QS = [0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99]
 SHOW = ["owner_name", "owner_role", "issuer_name", "ticker", "trans_date", "trans_code", "value", "event_items",
         "days_to_event", "event_ar_5", "event_material", "direction_match", "label", "aff_10b5_1",
-        "rule_score", "ml_score"]
+        "insider_median_value", "rule_score", "ml_score"]
+SHOW_FILING = ["owner_name", "owner_role", "issuer_name", "ticker", "first_trans_date", "trans_codes", "n_trades",
+               "total_value", "event_items", "days_to_event", "event_ar_5", "label", "max_rule_score", "max_ml_score"]
 
 
 def dist(df, c):
@@ -30,6 +33,10 @@ def main():
     a = spark.read.parquet(f"{config.HDFS_GOLD}/alerts").cache()
     n = a.count()
     print(f"ROWS {n:,}")
+    f = spark.read.parquet(f"{config.HDFS_GOLD}/alerts_by_filing").cache()
+    print(f"FILINGS {f.count():,} | ml scored trades {a.where('ml_score IS NOT NULL').count():,}"
+          f" | no prior history (median null) {a.where('insider_median_value IS NULL').count():,}")
+    print(f"STRONG trades {a.where('strong_alert').count():,} | filings {f.where('strong_alert').count():,}")
     print("LINKS", a.where("days_to_event IS NOT NULL").count(), "| material", a.where("event_material").count(),
           "| direction_match", a.where("direction_match").count(),
           "| material & direction_match", a.where("event_material AND direction_match").count())
@@ -40,17 +47,22 @@ def main():
         dist(a, c)
     print("RULE_HIST")
     a.groupBy((F.floor(F.col("rule_score") / 10) * 10).alias("bucket")).count().orderBy("bucket").show(11)
-    print("CORR rule_score vs ml_score:", round(a.stat.corr("rule_score", "ml_score"), 4))
+    print("CORR rule_score vs ml_score (ml-scored trades):",
+          round(a.where("ml_score IS NOT NULL").stat.corr("rule_score", "ml_score"), 4))
 
     for score in ["rule_score", "ml_score"]:
         print(f"TOP20 {score}")
-        for r in a.orderBy(F.desc(score), F.desc("value")).limit(20).collect():
+        for r in a.where(f"{score} IS NOT NULL").orderBy(F.desc(score), F.desc("value")).limit(20).collect():
             print("\t".join(str(r[c]) for c in SHOW))
+    print("TOP20 strong_alert filings")
+    for r in (f.where("strong_alert").orderBy(F.desc("max_rule_score"), F.desc("max_ml_score"), F.desc("total_value"))
+              .limit(20).collect()):
+        print("\t".join(str(r[c]) for c in SHOW_FILING))
 
     ranked = {}
     for score in ["rule_score", "ml_score"]:
         w = Window.orderBy(F.desc(score), F.desc("value"), "accession_number", "trans_sk")
-        ranked[score] = a.withColumn("rk", F.row_number().over(w)).where(f"rk <= {TOP}") \
+        ranked[score] = a.where(f"{score} IS NOT NULL").withColumn("rk", F.row_number().over(w)).where(f"rk <= {TOP}") \
                          .select("rk", "accession_number", "trans_sk", "event_material", "direction_match", "trans_code", "label")
     both = ranked["rule_score"].join(ranked["ml_score"].select("accession_number", "trans_sk"), ["accession_number", "trans_sk"]).count()
     print(f"OVERLAP top {TOP}: {both} ({100.0 * both / TOP:.1f}%)")
