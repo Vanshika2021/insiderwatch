@@ -22,3 +22,15 @@ All raw data lives under `/user/va2652_nyu_edu/insider/raw/`:
 - `scripts/load_hdfs.sh`: loads `~/sec_zips` into the HDFS layout above (run it inside tmux).
 - `scripts/submissions_to_jsonl.py`: streams `submissions.zip` into JSON Lines. It is used by `load_hdfs.sh`.
 - `scripts/stooq_combine.py`: streams `d_us_txt.zip` into one CSV. It is used by `load_hdfs.sh`.
+
+## Jobs
+
+- `jobs/ingest_clean.py`: builds `silver_trades` and `silver_prices` (see `SCHEMA.md`). To test it on the master:
+
+  ```bash
+  spark-submit --master 'local[4]' --deploy-mode client --driver-memory 1600m \
+    --conf spark.sql.shuffle.partitions=16 --py-files config.py \
+    jobs/ingest_clean.py --quarters 2025q4 --tables trades
+  ```
+
+  Use `--tables prices` to build the price table. Two cluster quirks matter here. First, each user on the master is capped at 3 GiB of memory, so a larger driver gets killed (exit 137). Second, the default deploy mode is `cluster`, so `--deploy-mode client` must be given explicitly.

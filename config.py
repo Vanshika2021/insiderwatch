@@ -5,6 +5,9 @@ END_YEAR = 2025
 
 HDFS_HOME = "/user/va2652_nyu_edu"
 HDFS_RAW = f"{HDFS_HOME}/insider/raw"
+# Teammates have rwx here (HDFS ACLs); raw/ is read-only for them.
+HDFS_SHARED = f"{HDFS_HOME}/insider/shared"
+HDFS_SILVER = f"{HDFS_SHARED}/silver"
 
 # Cluster: Spark 3.5.3 / Scala 2.12
 SPARK_VERSION = "3.5.3"
