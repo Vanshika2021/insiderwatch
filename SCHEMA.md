@@ -9,6 +9,12 @@ Tables are Parquet under `/user/va2652_nyu_edu/insider/shared/` (teammates have 
 | gold | `event_returns`, `trade_returns` | `jobs/returns.py` |
 | gold | `alerts`, `alerts_by_filing` | `jobs/alerts.py` (YARN; needs `~/iw_pylibs.zip`) |
 
+There are two copies of the tables, with the same layout:
+- **`shared/`:** the 2021q1–2025q4 development run. Routine labels use `MIN_YEAR` = 2021.
+- **`shared/full/`:** the 2015q1–2025q4 run from `scripts/run_full.sh` (`IW_RUN=full`). Routine labels use `MIN_YEAR` = 2015, so 2018–2025 can be labeled.
+
+`silver_prices` and `silver_events` are identical in both, because they already cover 2015–2025.
+
 CIK-to-ticker mapping (`jobs/tickers.py`) is shared: each CIK gets a list of candidate tickers, and the first candidate (in the order given per table) that has rows in `silver_prices` wins. If no candidate has prices, the first candidate is kept.
 
 ## silver_trades
@@ -66,7 +72,7 @@ Rules:
 
 ## mr_input
 
-Path: `mr_input/`. Tab-separated text with no header, built by `jobs/export_mr_input.py`. One line per distinct (`owner_cik`, `year`, `month`) of `trans_date`, for 2021–2025.
+Path: `mr_input/`. Tab-separated text with no header, built by `jobs/export_mr_input.py`. One line per distinct (`owner_cik`, `year`, `month`) of `trans_date`, for `MIN_YEAR`–2025.
 
 ## routine
 
@@ -76,7 +82,7 @@ Path: `routine/part-*`. Tab-separated text with no header, built by `jobs/mr/` (
 |---|---|
 | `owner_cik` | Insider |
 | `year` | Year Y the insider traded |
-| `label` | `insufficient_history` if Y−3 < 2021 or there are no trades in any one of Y−1, Y−2 and Y−3; otherwise `routine` if some calendar month is common to all three, else `opportunistic` |
+| `label` | `insufficient_history` if Y−3 < `MIN_YEAR` (2021 in `shared/`, 2015 in `shared/full/`) or there are no trades in any one of Y−1, Y−2 and Y−3; otherwise `routine` if some calendar month is common to all three, else `opportunistic` |
 | `months` | The calendar months common to Y−1, Y−2 and Y−3 (comma-separated), or `-` |
 
 ## silver_prices

@@ -61,6 +61,31 @@ All raw data lives under `/user/va2652_nyu_edu/insider/raw/`:
 - `jobs/checks/routine_summary.py`: label counts per year for `routine/`, a Spark SQL recomputation of the reducer rule, and example insiders.
 - `jobs/checks/price_coverage.py`: `silver_prices` coverage per ticker and the trade-to-price match rate.
 
+## Full 2015–2025 run
+
+`scripts/run_full.sh` runs the whole pipeline for 2015q1–2025q4 on YARN. It sets `IW_RUN=full`, which makes `config.py` move every silver, gold, MapReduce input and routine path to `insider/shared/full/` and sets `MIN_YEAR` to 2015. The 2021–2025 outputs in `insider/shared/` are left alone.
+
+Run it on the master from `~/insiderwatch` (after building `~/iw_pylibs.zip`):
+
+```bash
+nohup scripts/run_full.sh > /dev/null 2>&1 &    # or scripts/run_full.sh 5 to resume from step 5
+cat ~/iw_full_logs/status                       # per-step timings; logs in ~/iw_full_logs/
+```
+
+The steps:
+
+| Step | Job |
+|---:|---|
+| 0 | Copy `silver_prices` and `silver_events` into `full/silver/` |
+| 1 | `ingest_clean` (trades) |
+| 2 | `export_mr_input` |
+| 3 | MapReduce, `MIN_YEAR=2015` |
+| 4 | `routine_summary` |
+| 5–6 | `returns` (events, then trades) |
+| 7 | `alerts` |
+| 8 | `alerts_summary` |
+| 9 | HDFS sizes |
+
 Run results are in `runs/`.
 
 Two cluster quirks matter for the Spark jobs. First, each user on the master is capped at 3 GiB of memory, so a larger driver gets killed (exit 137). Second, the default deploy mode is `cluster`, so `--deploy-mode client` must be given explicitly.

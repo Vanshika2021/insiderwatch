@@ -1,12 +1,13 @@
 """Summarize insider/shared/routine/: label counts per year, an independent Spark SQL
-recomputation of the reducer rule (MIN_YEAR=2021), and 5 example insiders.
+recomputation of the reducer rule (MIN_YEAR from config), and 5 example insiders.
 
   spark-submit --master 'local[4]' --deploy-mode client --driver-memory 1600m jobs/checks/routine_summary.py
 """
 from pyspark.sql import SparkSession, functions as F
 spark = (SparkSession.builder.config("spark.sql.parquet.datetimeRebaseModeInRead", "CORRECTED").getOrCreate())
 spark.sparkContext.setLogLevel("ERROR")
-S = "/user/va2652_nyu_edu/insider/shared"
+import config
+S = config.HDFS_RUN
 r = (spark.read.option("sep", "\t").csv(f"{S}/routine").toDF("owner_cik", "year", "label", "months")
      .withColumn("owner_cik", F.col("owner_cik").cast("long")).withColumn("year", F.col("year").cast("int"))).cache()
 print("COUNTS"); r.groupBy("year").pivot("label", ["routine", "opportunistic", "insufficient_history"]).count().orderBy("year").na.fill(0).show()
@@ -16,7 +17,7 @@ m = (spark.read.option("sep", "\t").csv(f"{S}/mr_input").toDF("owner_cik", "year
      .selectExpr("cast(owner_cik as long) owner_cik", "cast(year as int) year", "cast(month as int) month"))
 m.createOrReplaceTempView("m")
 spark.sql("SELECT DISTINCT owner_cik, year FROM m").createOrReplaceTempView("yrs")
-chk = spark.sql("""
+chk = spark.sql(f"""
   WITH rt AS (SELECT DISTINCT a.owner_cik, a.year + 1 AS year
               FROM m a JOIN m b ON a.owner_cik=b.owner_cik AND a.month=b.month AND b.year=a.year-1
                        JOIN m c ON a.owner_cik=c.owner_cik AND a.month=c.month AND c.year=a.year-2)
@@ -24,7 +25,7 @@ chk = spark.sql("""
            FROM yrs y LEFT JOIN yrs p ON p.owner_cik=y.owner_cik AND p.year BETWEEN y.year-3 AND y.year-1
            GROUP BY y.owner_cik, y.year)
   SELECT np.owner_cik, np.year,
-    CASE WHEN np.year - 3 < 2021 OR np.n_prior < 3 THEN 'insufficient_history'
+    CASE WHEN np.year - 3 < {config.MIN_YEAR} OR np.n_prior < 3 THEN 'insufficient_history'
          WHEN rt.owner_cik IS NOT NULL THEN 'routine' ELSE 'opportunistic' END label
   FROM np
   LEFT JOIN rt ON rt.owner_cik=np.owner_cik AND rt.year=np.year""")

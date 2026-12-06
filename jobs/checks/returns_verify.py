@@ -7,7 +7,8 @@ material share, AR distributions by item / role, and sample rows.
 from pyspark.sql import SparkSession, functions as F
 spark = SparkSession.builder.config("spark.sql.parquet.datetimeRebaseModeInRead", "CORRECTED").getOrCreate()
 spark.sparkContext.setLogLevel("ERROR")
-S = "/user/va2652_nyu_edu/insider/shared"
+import config
+S = config.HDFS_RUN
 p = spark.read.parquet(f"{S}/silver/silver_prices")
 ev = spark.read.parquet(f"{S}/gold/event_returns")
 tr = spark.read.parquet(f"{S}/gold/trade_returns")

@@ -16,7 +16,7 @@ import config
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--start", type=int, default=2021)
+    ap.add_argument("--start", type=int, default=config.MIN_YEAR)
     ap.add_argument("--end", type=int, default=config.END_YEAR)
     a = ap.parse_args()
 

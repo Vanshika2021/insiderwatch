@@ -1,4 +1,5 @@
 """InsiderWatch shared settings."""
+import os
 
 START_YEAR = 2015
 END_YEAR = 2025
@@ -7,10 +8,16 @@ HDFS_HOME = "/user/va2652_nyu_edu"
 HDFS_RAW = f"{HDFS_HOME}/insider/raw"
 # Teammates have rwx here (HDFS ACLs); raw/ is read-only for them.
 HDFS_SHARED = f"{HDFS_HOME}/insider/shared"
-HDFS_SILVER = f"{HDFS_SHARED}/silver"
-HDFS_GOLD = f"{HDFS_SHARED}/gold"
-HDFS_MR_INPUT = f"{HDFS_SHARED}/mr_input"
-HDFS_ROUTINE = f"{HDFS_SHARED}/routine"
+# IW_RUN=full puts every silver/gold/MR path under shared/full/ (the 2015-2025 run), leaving the
+# 2021-2025 test outputs in shared/ untouched. Only the driver reads this.
+RUN = os.environ.get("IW_RUN", "")
+HDFS_RUN = f"{HDFS_SHARED}/{RUN}" if RUN else HDFS_SHARED
+# First year of Form 345 data in this run (routine labels need 3 prior years).
+MIN_YEAR = int(os.environ.get("IW_MIN_YEAR", "2015" if RUN == "full" else "2021"))
+HDFS_SILVER = f"{HDFS_RUN}/silver"
+HDFS_GOLD = f"{HDFS_RUN}/gold"
+HDFS_MR_INPUT = f"{HDFS_RUN}/mr_input"
+HDFS_ROUTINE = f"{HDFS_RUN}/routine"
 
 # Cluster: Spark 3.5.3 / Scala 2.12
 SPARK_VERSION = "3.5.3"
