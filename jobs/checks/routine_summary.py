@@ -6,15 +6,18 @@ recomputation of the reducer rule (MIN_YEAR from config), and 5 example insiders
 from pyspark.sql import SparkSession, functions as F
 spark = (SparkSession.builder.config("spark.sql.parquet.datetimeRebaseModeInRead", "CORRECTED").getOrCreate())
 spark.sparkContext.setLogLevel("ERROR")
+import sys
 import config
 S = config.HDFS_RUN
-r = (spark.read.option("sep", "\t").csv(f"{S}/routine").toDF("owner_cik", "year", "label", "months")
-     .withColumn("owner_cik", F.col("owner_cik").cast("long")).withColumn("year", F.col("year").cast("int"))).cache()
+SUFFIX = sys.argv[1] if len(sys.argv) > 1 else ""  # "_ps": routine_ps / mr_input_ps, keys like 320193_P
+KEY = "string" if SUFFIX else "long"
+r = (spark.read.option("sep", "\t").csv(f"{S}/routine{SUFFIX}").toDF("owner_cik", "year", "label", "months")
+     .withColumn("owner_cik", F.col("owner_cik").cast(KEY)).withColumn("year", F.col("year").cast("int"))).cache()
 print("COUNTS"); r.groupBy("year").pivot("label", ["routine", "opportunistic", "insufficient_history"]).count().orderBy("year").na.fill(0).show()
 
 # Independent recomputation of the rule in Spark SQL
-m = (spark.read.option("sep", "\t").csv(f"{S}/mr_input").toDF("owner_cik", "year", "month")
-     .selectExpr("cast(owner_cik as long) owner_cik", "cast(year as int) year", "cast(month as int) month"))
+m = (spark.read.option("sep", "\t").csv(f"{S}/mr_input{SUFFIX}").toDF("owner_cik", "year", "month")
+     .selectExpr(f"cast(owner_cik as {KEY}) owner_cik", "cast(year as int) year", "cast(month as int) month"))
 m.createOrReplaceTempView("m")
 spark.sql("SELECT DISTINCT owner_cik, year FROM m").createOrReplaceTempView("yrs")
 chk = spark.sql(f"""
@@ -31,6 +34,11 @@ chk = spark.sql(f"""
   LEFT JOIN rt ON rt.owner_cik=np.owner_cik AND rt.year=np.year""")
 diff = chk.join(r.select("owner_cik", "year", F.col("label").alias("mr")), ["owner_cik", "year"], "full_outer").where("label IS NULL OR mr IS NULL OR label <> mr")
 print("CHECK spark_rows=%d mr_rows=%d mismatches=%d" % (chk.count(), r.count(), diff.count()))
+if SUFFIX:
+    print("COUNTS by code")
+    (r.withColumn("code", F.substring_index("owner_cik", "_", -1)).groupBy("code", "year")
+     .pivot("label", ["routine", "opportunistic", "insufficient_history"]).count().orderBy("code", "year").na.fill(0).show(40))
+    sys.exit(0)
 
 t = spark.read.parquet(f"{S}/silver/silver_trades").withColumn("year", F.year("trans_date"))
 info = (t.groupBy("owner_cik", "year").agg(F.first("owner_name").alias("owner_name"), F.first("issuer_name").alias("issuer"),

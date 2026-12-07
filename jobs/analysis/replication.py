@@ -76,14 +76,20 @@ def compare(df, col, rng):
     return out
 
 
-def table(df, rng, by=None):
+def table(df, rng, by=None, horizons=HORIZONS):
     rows = []
     groups = [((), df)] if by is None else [((k,), d) for k, d in sorted(df.groupby(by))]
     for key, d in groups:
         for code in ["P", "S"]:
-            for col in HORIZONS:
+            for col in horizons:
                 rows.append({"key": list(key), "trans_code": code, **compare(d[d.trans_code == code], col, rng)})
     return rows
+
+
+def horizon_name(col):
+    """ar_20 -> "+20d"; ar_ew_60 -> "ew +60d"."""
+    parts = col.split("_")
+    return f"+{parts[-1]}d" if len(parts) == 2 else f"{parts[1]} +{parts[-1]}d"
 
 
 def pct(x, d=2):
@@ -99,7 +105,7 @@ def md(rows, title, key_name=None):
         rt, op, d = r["routine"], r["opportunistic"], r["diff"]
         ci = lambda s: "–" if d is None else f"{pct(d[s]['est'])} [{pct(d[s]['ci'][0])}, {pct(d[s]['ci'][1])}]"
         cells = ([str(r["key"][0])] if key_name else []) + [
-            r["trans_code"], r["horizon"].replace("ar_", "+") + "d",
+            r["trans_code"], horizon_name(r["horizon"]),
             f"{rt['n']:,} ({rt['insiders']:,})", f"{op['n']:,} ({op['insiders']:,})",
             pct(rt["mean"]), pct(op["mean"]), ci("mean"), pct(rt["median"]), pct(op["median"]), ci("median"),
             "–" if d is None else (f"{r['mwu_p']:.1e}" if r["mwu_p"] < 0.001 else f"{r['mwu_p']:.3f}")]
