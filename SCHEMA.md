@@ -85,6 +85,12 @@ Path: `routine/part-*`. Tab-separated text with no header, built by `jobs/mr/` (
 | `label` | `insufficient_history` if Y−3 < `MIN_YEAR` (2021 in `shared/`, 2015 in `shared/full/`) or there are no trades in any one of Y−1, Y−2 and Y−3; otherwise `routine` if some calendar month is common to all three, else `opportunistic` |
 | `months` | The calendar months common to Y−1, Y−2 and Y−3 (comma-separated), or `-` |
 
+## routine_ps (per trade type)
+
+Path: `routine_ps/part-*`. Built from `mr_input_ps/` (`jobs/export_mr_input.py --by-code`) by the same mapper and reducer. Only `shared/full/` has it so far.
+
+It has the same columns as `routine`, but the first column is `<owner_cik>_<trans_code>` (e.g. `320193_P`). Purchases and sales are therefore labeled separately (`label_p`, `label_s`), each needing that trade type in all of Y−1, Y−2 and Y−3.
+
 ## silver_prices
 
 Path: `silver/silver_prices/`, partitioned by `year`.
@@ -147,6 +153,10 @@ Partitioned by `quarter`. One row per `silver_trades` row with a `ticker` and a 
 
 - **Base:** the close on day 0 (the trade day), so windows are (0, +5], (0, +20] and (0, +60] and measure what happens after the trade.
 - **Columns:** `accession_number`, `trans_sk`, `ticker`, `issuer_cik`, `issuer_name`, `owner_cik`, `owner_name`, `owner_role`, `trans_code`, `trans_date`, `day0_date`, `shares`, `price`, `value`, `price_flag`, `aff_10b5_1`, then `ret_k`, `spy_ret_k` and `ar_k` for k = 5, 20, 60, then `quarter`.
+- **Extra benchmarks** (k = 20, 60), added in Phase 5b:
+  - `ew_ret_k` and `ar_ew_k = ret_k − ew_ret_k`: versus an equal-weighted market index. Each day it is the mean daily return of all `silver_prices` tickers with a previous close of at least $1 and |daily return| ≤ 50%, chained into an index.
+  - `alpha`, `beta` and `mm_n`: an OLS of the stock's daily returns on SPY's over trading days −250 to −30 before day 0. Null if fewer than 120 days.
+  - `ar_mm_k = ret_k − (alpha·k + beta·spy_ret_k)`: a market-model abnormal return. Because it extrapolates the pre-trade alpha, it's biased downward after run-ups.
 
 ## Gold: alerts
 
