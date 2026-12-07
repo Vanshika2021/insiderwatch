@@ -248,3 +248,17 @@ Grain: one row per (`owner_cik`, `issuer_cik`, `accession_number`), i.e. one For
 | `max_rule_score`, `max_ml_score` | Highest score of any lot (`max_ml_score` null if no lot was scored) |
 | `strong_alert` | Any lot is a `strong_alert` |
 | `event_accession`, `event_form`, `event_filing_date`, `event_items`, `event_ar_5`, `event_material`, `days_to_event`, `direction_match` | The linked 8-K of the lot with the highest `rule_score` |
+
+## Gold: plan_flags (Phase 5d)
+
+Path: `shared/full/gold/plan_flags`. Built by `jobs/analysis/plan_flags.py`. One row per `silver_trades` trade. It gives a 10b5-1 plan flag that covers years before the 2023 Form 4 checkbox existed.
+
+| Column | Type | Rule |
+|---|---|---|
+| `accession_number`, `trans_sk`, `trans_code`, `trans_date`, `aff_10b5_1` | | From `silver_trades` |
+| `fn_plan` | boolean | A footnote referenced by this trade's `*_FN` columns in `NONDERIV_TRANS` mentions Rule 10b5-1 (regex `10b5-1` and spelling variants) without a negation ("not … 10b5", "other than … 10b5") |
+| `fn_not` | boolean | A referenced footnote mentions 10b5-1 with a negation |
+| `remarks_plan` | boolean | The filing's SUBMISSION `REMARKS` mention 10b5-1 without a negation |
+| `plan_text` | boolean | `fn_plan OR remarks_plan` |
+
+Against the checkbox (trades from 2023-04-01): `plan_text` finds 89% of ticked boxes. It also flags 36k trades whose box is unticked but whose footnote states a 10b5-1 plan.

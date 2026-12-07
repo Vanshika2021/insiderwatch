@@ -94,14 +94,28 @@ def link_table(spark, day0, issuers):
     return link, span, (lo, hi)
 
 
-def cells(linked, seed_col):
+def placebo_days(t, seeds, cols):
+    """Each trade (cluster) -> a placebo day0 per seed: the k-th of the trading days in [lo, hi] minus the
+    excluded block [d0-30, d0+30]. Keeps cols plus seed and the original d0 (as real_d0)."""
+    ex_lo, ex_hi = F.greatest("lo", F.col("d0") - EXCLUDE_DAYS), F.least("hi", F.col("d0") + EXCLUDE_DAYS)
+    ex_len = F.greatest(F.lit(0), ex_hi - ex_lo + 1)
+    return (t.withColumn("ex_lo", ex_lo).withColumn("ex_len", ex_len)
+            .withColumn("cand", F.col("hi") - F.col("lo") + 1 - F.col("ex_len")).where(F.col("cand") > 0)
+            .withColumn("seed", F.explode(F.sequence(F.lit(seeds[0]), F.lit(seeds[1]))))
+            .withColumn("k", F.pmod(F.xxhash64("tid", "seed"), F.col("cand")))
+            .withColumn("pd0", F.col("lo") + F.col("k"))
+            .withColumn("pd0", F.when(F.col("pd0") >= F.col("ex_lo"), F.col("pd0") + F.col("ex_len")).otherwise(F.col("pd0")))
+            .select("seed", *cols, F.col("d0").alias("real_d0"), "lo", "hi", F.col("pd0").alias("d0")))
+
+
+def cells(linked, seed_col, dims=DIMS):
     """Aggregate linked trades to (seed, breakdown cell) counts."""
     hit = F.coalesce(F.col("material"), F.lit(False))
     dm = hit & (((F.col("trans_code") == "P") & (F.col("ar5") > 0)) | ((F.col("trans_code") == "S") & (F.col("ar5") < 0)))
     signed = F.when(hit & F.col("ar5").isNotNull(), F.when(F.col("trans_code") == "P", F.col("ar5")).otherwise(-F.col("ar5")))
     return (linked.withColumn("days_b", F.when(hit, F.when(F.col("days") <= 5, "1-5").otherwise("6-30")))
             .withColumn("etype", F.when(hit, F.col("etype")))
-            .groupBy(seed_col, *DIMS)
+            .groupBy(seed_col, *dims)
             .agg(F.count("*").alias("n"), F.sum(hit.cast("long")).alias("hits"), F.sum(dm.cast("long")).alias("dm"),
                  F.sum(signed).alias("signed_sum"), F.count(signed).alias("signed_n")))
 
@@ -227,16 +241,7 @@ def main():
 
     real = cells(t.join(link, ["issuer_cik", "d0"], "left").withColumn("seed", F.lit(-1)), "seed").toPandas()
 
-    # placebo day: k-th of the candidates in [lo, hi] minus the excluded block [d0-30, d0+30]
-    ex_lo, ex_hi = F.greatest("lo", F.col("d0") - EXCLUDE_DAYS), F.least("hi", F.col("d0") + EXCLUDE_DAYS)
-    ex_len = F.greatest(F.lit(0), ex_hi - ex_lo + 1)
-    p = (t.withColumn("ex_lo", ex_lo).withColumn("ex_len", ex_len)
-         .withColumn("cand", F.col("hi") - F.col("lo") + 1 - F.col("ex_len")).where(F.col("cand") > 0)
-         .withColumn("seed", F.explode(F.sequence(F.lit(0), F.lit(SEEDS - 1))))
-         .withColumn("k", F.pmod(F.xxhash64("tid", "seed"), F.col("cand")))
-         .withColumn("pd0", F.col("lo") + F.col("k"))
-         .withColumn("pd0", F.when(F.col("pd0") >= F.col("ex_lo"), F.col("pd0") + F.col("ex_len")).otherwise(F.col("pd0")))
-         .select("seed", "issuer_cik", "trans_code", "role", "label", "aff", F.col("pd0").alias("d0")))
+    p = placebo_days(t, (0, SEEDS - 1), ["issuer_cik", "trans_code", "role", "label", "aff"])
     plac = cells(p.join(link, ["issuer_cik", "d0"], "left"), "seed").toPandas()
 
     # diagnostics: placebo days inside the excluded block (must be 0) and outside the issuer's 8-K span
@@ -248,13 +253,8 @@ def main():
     real_out = (t.join(span, "issuer_cik", "left")
                 .agg(F.sum(((F.col("d0") < F.col("first_e") - LINK_DAYS) | (F.col("d0") >= F.col("last_e"))).cast("long")).alias("o"),
                      F.count("*").alias("n")).first())
-    leak = (t.withColumn("seed", F.explode(F.sequence(F.lit(0), F.lit(4))))
-            .withColumn("ex_lo", ex_lo).withColumn("ex_len", ex_len)
-            .withColumn("cand", F.col("hi") - F.col("lo") + 1 - F.col("ex_len"))
-            .withColumn("k", F.pmod(F.xxhash64("tid", "seed"), F.col("cand")))
-            .withColumn("pd0", F.col("lo") + F.col("k"))
-            .withColumn("pd0", F.when(F.col("pd0") >= F.col("ex_lo"), F.col("pd0") + F.col("ex_len")).otherwise(F.col("pd0")))
-            .where((F.abs(F.col("pd0") - F.col("d0")) <= EXCLUDE_DAYS) | (F.col("pd0") < F.col("lo")) | (F.col("pd0") > F.col("hi")))
+    leak = (placebo_days(t, (0, 4), [])
+            .where((F.abs(F.col("d0") - F.col("real_d0")) <= EXCLUDE_DAYS) | (F.col("d0") < F.col("lo")) | (F.col("d0") > F.col("hi")))
             .count())
     spark.stop()
     diag = {"placebo_outside_issuer_span": chk.outside / chk.n, "real_outside_issuer_span": real_out.o / real_out.n,
