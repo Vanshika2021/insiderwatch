@@ -26,6 +26,28 @@ def mention(c):
     return c.rlike(PLAN) & ~c.rlike(NEG), c.rlike(PLAN) & c.rlike(NEG)
 
 
+def plan_texts(spark, quarters):
+    """(accession_number, trans_sk, source, text) for every plan mention without a negation: footnotes
+    referenced by the trade's *_FN columns, and the filing's REMARKS (for every trade in the filing)."""
+    fn = read_tsv(spark, quarters, "FOOTNOTES")
+    aff, _ = mention(F.coalesce("FOOTNOTE_TXT", F.lit("")))
+    fn = fn.where(aff).select(F.col("ACCESSION_NUMBER").alias("accession_number"),
+                              F.trim("FOOTNOTE_ID").alias("fid"), F.col("FOOTNOTE_TXT").alias("text"))
+    tr = read_tsv(spark, quarters, "NONDERIV_TRANS")
+    fn_cols = [c for c in tr.columns if c.endswith("_FN")]
+    refs = (tr.select(F.col("ACCESSION_NUMBER").alias("accession_number"),
+                      F.col("NONDERIV_TRANS_SK").cast("long").alias("trans_sk"),
+                      F.explode(F.split(F.concat_ws(",", *fn_cols), r"[,\s]+")).alias("fid"))
+            .where(F.col("fid") != "").distinct())
+    from_fn = refs.join(fn, ["accession_number", "fid"]).select("accession_number", "trans_sk", F.lit("footnote").alias("source"), "text")
+    sub = read_tsv(spark, quarters, "SUBMISSION")
+    r_aff, _ = mention(F.coalesce("REMARKS", F.lit("")))
+    rem = sub.where(r_aff).select(F.col("ACCESSION_NUMBER").alias("accession_number"), F.col("REMARKS").alias("text"))
+    from_rem = (tr.select(F.col("ACCESSION_NUMBER").alias("accession_number"), F.col("NONDERIV_TRANS_SK").cast("long").alias("trans_sk"))
+                .join(rem, "accession_number").select("accession_number", "trans_sk", F.lit("remarks").alias("source"), "text"))
+    return from_fn.unionByName(from_rem).distinct()
+
+
 def main():
     spark = (SparkSession.builder.appName("insiderwatch-phase5d-plan-flags")
              .config("spark.sql.parquet.datetimeRebaseModeInRead", "CORRECTED")

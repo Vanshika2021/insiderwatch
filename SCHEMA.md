@@ -262,3 +262,33 @@ Path: `shared/full/gold/plan_flags`. Built by `jobs/analysis/plan_flags.py`. One
 | `plan_text` | boolean | `fn_plan OR remarks_plan` |
 
 Against the checkbox (trades from 2023-04-01): `plan_text` finds 89% of ticked boxes. It also flags 36k trades whose box is unticked but whose footnote states a 10b5-1 plan.
+
+## Gold: plan_age (Phase 5e)
+
+Path: `shared/full/gold/plan_age`. Built by `jobs/analysis/plan_age.py`. One row per trade with `plan_flags.plan_text = true` (520,394 trades).
+
+| Column | Type | Rule |
+|---|---|---|
+| `accession_number`, `trans_sk`, `trans_code`, `trans_date` | | From `plan_flags` |
+| `plan_adopt_date` | date | Latest "adopted" or "modified" date in the trade's plan footnotes / REMARKS that is on or before `trans_date`. Formats: `May 10, 2022`, `10 May 2022`, `5/10/2022`, `5/10/22`, `2022-05-10`. A date is classified by the last keyword in the 100 characters before it: adopt / entered / establish / execut / dated / put in place / implement / sign / start / commenc → adopted; amend / modif → modified; terminat / expir / until / through / end → dropped |
+| `plan_date_kind` | string | `adopted` or `modified` |
+| `plan_age_days` | int | `trans_date − plan_adopt_date` |
+| `parse_ok` | boolean | A date was found (268,219 trades, 52%) |
+| `only_future_dates` | boolean | Dates were found, but all were after `trans_date` (< 0.1%) |
+
+## Gold: alerts_v2 (Phase 5e)
+
+Path: `shared/full/gold/alerts_v2`, partitioned by `quarter`. Built by `jobs/alerts_v2.py --young-weight 5`. Same rows and columns as `gold/alerts` (which is unchanged), plus:
+
+| Column | Type | Rule |
+|---|---|---|
+| `plan_text`, `plan_adopt_date`, `plan_date_kind`, `plan_age_days` | | From `plan_flags` / `plan_age` |
+| `plan` | boolean | `aff_10b5_1 OR plan_text` |
+| `young_plan` | boolean | `plan AND plan_age_days < 90` |
+| `materiality_unknown` | boolean | A linked 8-K (`days_to_event` not null) whose `event_material` is null (no prices) |
+| `rs_event` | double | v1 value, except `unknown_event_weight` (2.87 = mean `rs_event` of linked trades with known materiality) when `materiality_unknown` |
+| `rs_10b5_1` | int | −15 if `aff_10b5_1` and not `young_plan`, else 0 (v1 scope: the checkbox only) |
+| `rs_young_plan` | double | `young_plan_weight` (5) if `young_plan`, else 0 |
+| `rule_score`, `strong_alert` | | Recomputed with the parts above; `strong_alert` = `rule_score ≥ 70 AND ml_score ≥ 95` |
+| `rule_score_v1`, `strong_alert_v1`, `rs_event_v1`, `rs_10b5_1_v1` | | The v1 values |
+| `young_plan_weight`, `unknown_event_weight` | double | The weights used (constant columns) |
