@@ -292,3 +292,24 @@ Path: `shared/full/gold/alerts_v2`, partitioned by `quarter`. Built by `jobs/ale
 | `rule_score`, `strong_alert` | | Recomputed with the parts above; `strong_alert` = `rule_score ≥ 70 AND ml_score ≥ 95` |
 | `rule_score_v1`, `strong_alert_v1`, `rs_event_v1`, `rs_10b5_1_v1` | | The v1 values |
 | `young_plan_weight`, `unknown_event_weight` | double | The weights used (constant columns) |
+
+## Gold: phase6 (Phase 6)
+
+Path: `shared/full/gold/phase6/`. Built by `jobs/analysis/phase6_model.py`. One row per trade in `alerts_v2` with a close on its trade date and a `trans_date` in 2015–2025.
+
+| Table | Contents |
+|---|---|
+| `features` (partitioned by `split`) | Trade keys, `split` (train 2015–2021 / val 2022 / test 2023–2025), `purged`, `label`, `label_any`, `label_unknown`, `label_orig`, the baseline scores and the 27 trade-time features listed in `runs/phase6.md` |
+| `predictions` (partitioned by `split`) | Trade keys, `split`, `purged`, `label`, `label_orig`, `p_lr`, `p_gbt`, `rule_score_v1`, `rule_score`, `ml_score`, `rule_tradetime` |
+| `models/lr`, `models/gbt` | Spark ML `LogisticRegressionModel` and `GBTClassificationModel` (load with `.load(path)`) |
+
+Columns:
+
+| Column | Rule |
+|---|---|
+| `label` | 1 if the issuer's nearest material 8-K 1–30 trading days after the trade (else nearest 8-K; ties go to the lower accession) has \|ar_5\| ≥ the **train-years cutoff** (2015–2021 p90, 14.13%) and moves the trade's way |
+| `label_any` | 1 if *any* 8-K in the window is material in the trade's direction |
+| `label_unknown` | 1 if the window has 8-Ks but none is priced (label counted as 0) |
+| `label_orig` | `event_material AND direction_match` from `alerts` (all-years cutoff 16.58%) |
+| `purged` | The 30-day label window ends outside the trade's split (or past the data). Not used for training or metrics |
+| `rule_tradetime` | `rs_size + rs_role + rs_history + rs_10b5_1` (v1): the trade-time parts of `rule_score` |

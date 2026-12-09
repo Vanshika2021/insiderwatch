@@ -56,6 +56,7 @@ All raw data lives under `/user/va2652_nyu_edu/insider/raw/`:
     --executor-memory 4g --num-executors 4 --archives ~/iw_pylibs.zip#pylibs \
     --conf spark.executorEnv.PYTHONPATH=pylibs --py-files config.py,jobs/returns.py jobs/alerts.py
   ```
+- `jobs/analysis/phase6_model.py`: Phase 6 trade-time model (logistic regression and GBT, time split) to `shared/full/gold/phase6/`. Run it with `scripts/run_phase6.sh` on the master. `jobs/analysis/phase6_check.py` adds concentration and per-cluster metrics, and `jobs/analysis/phase6_chart.py` draws the chart. Results are in `runs/phase6.md`.
 - `jobs/checks/alerts_summary.py`: score distributions, top 20 by each score, top-500 overlap.
 - `jobs/checks/returns_verify.py`: recomputes sample returns by hand and summarizes the gold tables.
 - `jobs/checks/routine_summary.py`: label counts per year for `routine/`, a Spark SQL recomputation of the reducer rule, and example insiders.
