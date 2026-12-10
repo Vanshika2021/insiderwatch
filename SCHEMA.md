@@ -293,6 +293,19 @@ Path: `shared/full/gold/alerts_v2`, partitioned by `quarter`. Built by `jobs/ale
 | `rule_score_v1`, `strong_alert_v1`, `rs_event_v1`, `rs_10b5_1_v1` | | The v1 values |
 | `young_plan_weight`, `unknown_event_weight` | double | The weights used (constant columns) |
 
+## Phase 5f tables
+
+All under `shared/full/`, built by `scripts/run_phase5f.sh`. Details are in `runs/phase5f_cases.md`.
+
+| Path | Grain | Notes |
+|---|---|---|
+| `silver/silver_prices_supplement` | (`ticker`, `date`) | Yahoo closes for tickers that have trades but no Stooq prices. A ticker is kept only if ≥ 60% of ≥ 3 of its Form 4 trade dates match the close within 10% (or a split factor). Rows are limited to 400 days before / 120 days after the issuer's trades. Columns `ticker, date, close, volume, source, issuer_cik, year` |
+| `gold/event_returns_supplement` | 8-K | Same columns as `event_returns`, for those issuers' 8-Ks that had none. `material` uses the existing all-years cutoff |
+| `gold/trade_returns_supplement` | trade | `ret_k`, `spy_ret_k`, `ar_k` (k = 5, 20, 60) for their no-price trades |
+| `gold/alerts_5f` | trade | `alerts_v2` with the supplemented issuers re-linked and rescored. `price_fix` marks changed rows; v2 values kept as `*_v2`. `ml_score` is unchanged |
+| `gold/campaign_alerts` | campaign (insider × issuer × P/S, a gap of ≥ 30 days starts a new one) | Totals, `pct_holdings`, plan fields, rule parts, `camp_rule_score`, `camp_ml_score`, `camp_strong`, `review_young_plan` (a plan lot ≤ 30 days after adoption AND total above the 95th percentile). Partitioned by `year` of `start_date` |
+| `gold/campaign_lots` | trade | `accession_number, trans_sk, campaign_id` |
+
 ## Gold: phase6 (Phase 6)
 
 Path: `shared/full/gold/phase6/`. Built by `jobs/analysis/phase6_model.py`. One row per trade in `alerts_v2` with a close on its trade date and a `trans_date` in 2015–2025.
@@ -313,3 +326,4 @@ Columns:
 | `label_orig` | `event_material AND direction_match` from `alerts` (all-years cutoff 16.58%) |
 | `purged` | The 30-day label window ends outside the trade's split (or past the data). Not used for training or metrics |
 | `rule_tradetime` | `rs_size + rs_role + rs_history + rs_10b5_1` (v1): the trade-time parts of `rule_score` |
+
