@@ -292,3 +292,16 @@ Path: `shared/full/gold/alerts_v2`, partitioned by `quarter`. Built by `jobs/ale
 | `rule_score`, `strong_alert` | | Recomputed with the parts above; `strong_alert` = `rule_score ≥ 70 AND ml_score ≥ 95` |
 | `rule_score_v1`, `strong_alert_v1`, `rs_event_v1`, `rs_10b5_1_v1` | | The v1 values |
 | `young_plan_weight`, `unknown_event_weight` | double | The weights used (constant columns) |
+
+## Phase 5f tables
+
+All under `shared/full/`, built by `scripts/run_phase5f.sh`. Details are in `runs/phase5f_cases.md`.
+
+| Path | Grain | Notes |
+|---|---|---|
+| `silver/silver_prices_supplement` | (`ticker`, `date`) | Yahoo closes for tickers that have trades but no Stooq prices. A ticker is kept only if ≥ 60% of ≥ 3 of its Form 4 trade dates match the close within 10% (or a split factor). Rows are limited to 400 days before / 120 days after the issuer's trades. Columns `ticker, date, close, volume, source, issuer_cik, year` |
+| `gold/event_returns_supplement` | 8-K | Same columns as `event_returns`, for those issuers' 8-Ks that had none. `material` uses the existing all-years cutoff |
+| `gold/trade_returns_supplement` | trade | `ret_k`, `spy_ret_k`, `ar_k` (k = 5, 20, 60) for their no-price trades |
+| `gold/alerts_5f` | trade | `alerts_v2` with the supplemented issuers re-linked and rescored. `price_fix` marks changed rows; v2 values kept as `*_v2`. `ml_score` is unchanged |
+| `gold/campaign_alerts` | campaign (insider × issuer × P/S, a gap of ≥ 30 days starts a new one) | Totals, `pct_holdings`, plan fields, rule parts, `camp_rule_score`, `camp_ml_score`, `camp_strong`, `review_young_plan` (a plan lot ≤ 30 days after adoption AND total above the 95th percentile). Partitioned by `year` of `start_date` |
+| `gold/campaign_lots` | trade | `accession_number, trans_sk, campaign_id` |
