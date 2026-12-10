@@ -56,10 +56,30 @@ All raw data lives under `/user/va2652_nyu_edu/insider/raw/`:
     --executor-memory 4g --num-executors 4 --archives ~/iw_pylibs.zip#pylibs \
     --conf spark.executorEnv.PYTHONPATH=pylibs --py-files config.py,jobs/returns.py jobs/alerts.py
   ```
+- `jobs/analysis/phase6_model.py`: Phase 6 trade-time model (logistic regression and GBT, time split) to `shared/full/gold/phase6/`. Run it with `scripts/run_phase6.sh` on the master. `jobs/analysis/phase6_check.py` adds concentration and per-cluster metrics, and `jobs/analysis/phase6_chart.py` draws the chart. Results are in `runs/phase6.md`.
 - `jobs/checks/alerts_summary.py`: score distributions, top 20 by each score, top-500 overlap.
 - `jobs/checks/returns_verify.py`: recomputes sample returns by hand and summarizes the gold tables.
 - `jobs/checks/routine_summary.py`: label counts per year for `routine/`, a Spark SQL recomputation of the reducer rule, and example insiders.
 - `jobs/checks/price_coverage.py`: `silver_prices` coverage per ticker and the trade-to-price match rate.
+
+## Tests
+
+Unit tests run locally with pytest and a local Spark session. They need no cluster and no HDFS data:
+
+```bash
+python3 -m venv ~/.venvs/iw && ~/.venvs/iw/bin/pip install -r tests/requirements.txt   # needs Java 17 or 21
+~/.venvs/iw/bin/pytest -q tests/
+```
+
+| File | What it checks |
+|---|---|
+| `tests/test_mr.py` | `jobs/mr/` mapper and reducer, run as subprocesses like Hadoop Streaming: routine / opportunistic / insufficient_history, `MIN_YEAR` from the environment, new insiders, gaps in history, bad input lines |
+| `tests/test_returns.py` | `jobs/returns.py`: SPY trading calendar and day 0 (weekends roll forward), `ret_k` / `ar_k` for trade (base day 0) and event (base day −1) windows, null on a missing close, EW index filters and chaining, market-model alpha / beta |
+| `tests/test_alerts.py` | `jobs/alerts.py`: each `rule_score` part, the 0–100 clamp, ML features, winsorizing |
+| `tests/test_alerts_v2.py` | `jobs/alerts_v2.py`: `plan`, `young_plan` (< 90 days), `materiality_unknown` and its neutral weight, the v2 discount / young-plan points, `strong_alert` |
+| `tests/test_plan_age.py` | `jobs/analysis/plan_age.py` date parser: the 10 examples in `runs/phase5e.md`, every date format, adopted / modified / dropped keywords, the 100-character window, the known "election made on" miss |
+
+`jobs/alerts_v2.py` was refactored for testing (`add_plan_columns`, `unknown_event_weight`, `rescore_v2`); its output is unchanged.
 
 ## Full 2015–2025 run
 

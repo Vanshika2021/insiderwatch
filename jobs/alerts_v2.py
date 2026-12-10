@@ -28,6 +28,36 @@ YOUNG_DAYS = 90
 PARTS = ["rs_event", "rs_proximity", "rs_size", "rs_role", "rs_history", "rs_10b5_1", "rs_young_plan"]
 
 
+def add_plan_columns(a, flags, age):
+    """gold/alerts + plan_flags + plan_age -> + plan, young_plan, materiality_unknown."""
+    return (a.join(flags, ["accession_number", "trans_sk"], "left").join(age, ["accession_number", "trans_sk"], "left")
+            .fillna(False, ["plan_text"])
+            .withColumn("plan", F.coalesce("aff_10b5_1", F.lit(False)) | F.col("plan_text"))
+            .withColumn("young_plan", F.col("plan") & F.coalesce(F.col("plan_age_days") < YOUNG_DAYS, F.lit(False)))
+            .withColumn("materiality_unknown", F.col("days_to_event").isNotNull() & F.col("event_material").isNull()))
+
+
+def unknown_event_weight(df):
+    """Mean v1 rs_event of linked trades whose materiality is known, rounded to 2 decimals."""
+    known = df.where(F.col("days_to_event").isNotNull() & F.col("event_material").isNotNull())
+    return round(known.agg(F.avg("rs_event")).first()[0], 2)
+
+
+def rescore_v2(df, w_young, w_unknown):
+    """Keep the v1 values as *_v1; recompute rs_event, rs_10b5_1, rs_young_plan, rule_score and strong_alert."""
+    df = (df.withColumnRenamed("rule_score", "rule_score_v1").withColumnRenamed("strong_alert", "strong_alert_v1")
+          .withColumn("rs_event_v1", F.col("rs_event")).withColumn("rs_10b5_1_v1", F.col("rs_10b5_1"))
+          .withColumn("rs_event", F.when(F.col("materiality_unknown"), F.lit(w_unknown)).otherwise(F.col("rs_event")))
+          .withColumn("rs_10b5_1", F.when(F.coalesce("aff_10b5_1", F.lit(False)) & ~F.col("young_plan"), W_10B5_1)
+                      .otherwise(0))
+          .withColumn("rs_young_plan", F.when(F.col("young_plan"), F.lit(w_young)).otherwise(F.lit(0.0))))
+    total = sum(F.coalesce(F.col(c).cast("double"), F.lit(0.0)) for c in PARTS)
+    return (df.withColumn("rule_score", F.round(F.least(F.lit(100.0), F.greatest(F.lit(0.0), total)), 2))
+            .withColumn("strong_alert", F.coalesce((F.col("rule_score") >= STRONG_RULE) & (F.col("ml_score") >= STRONG_ML),
+                                                   F.lit(False)))
+            .withColumn("young_plan_weight", F.lit(w_young)).withColumn("unknown_event_weight", F.lit(w_unknown)))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--young-weight", type=float, required=True)
@@ -42,27 +72,10 @@ def main():
     flags = spark.read.parquet(f"{config.HDFS_GOLD}/plan_flags").select("accession_number", "trans_sk", "plan_text")
     age = spark.read.parquet(f"{config.HDFS_GOLD}/plan_age").select("accession_number", "trans_sk", "plan_adopt_date",
                                                                     "plan_date_kind", "plan_age_days")
-    df = (a.join(flags, ["accession_number", "trans_sk"], "left").join(age, ["accession_number", "trans_sk"], "left")
-          .fillna(False, ["plan_text"])
-          .withColumn("plan", F.coalesce("aff_10b5_1", F.lit(False)) | F.col("plan_text"))
-          .withColumn("young_plan", F.col("plan") & F.coalesce(F.col("plan_age_days") < YOUNG_DAYS, F.lit(False)))
-          .withColumn("materiality_unknown", F.col("days_to_event").isNotNull() & F.col("event_material").isNull()))
-
-    known = df.where(F.col("days_to_event").isNotNull() & F.col("event_material").isNotNull())
-    w_unknown = round(known.agg(F.avg("rs_event")).first()[0], 2)
+    df = add_plan_columns(a, flags, age)
+    w_unknown = unknown_event_weight(df)
     print(f"neutral rs_event for materiality_unknown = mean rs_event of linked trades with known materiality = {w_unknown}")
-
-    df = (df.withColumnRenamed("rule_score", "rule_score_v1").withColumnRenamed("strong_alert", "strong_alert_v1")
-          .withColumn("rs_event_v1", F.col("rs_event")).withColumn("rs_10b5_1_v1", F.col("rs_10b5_1"))
-          .withColumn("rs_event", F.when(F.col("materiality_unknown"), F.lit(w_unknown)).otherwise(F.col("rs_event")))
-          .withColumn("rs_10b5_1", F.when(F.coalesce("aff_10b5_1", F.lit(False)) & ~F.col("young_plan"), W_10B5_1)
-                      .otherwise(0))
-          .withColumn("rs_young_plan", F.when(F.col("young_plan"), F.lit(w_young)).otherwise(F.lit(0.0))))
-    total = sum(F.coalesce(F.col(c).cast("double"), F.lit(0.0)) for c in PARTS)
-    df = (df.withColumn("rule_score", F.round(F.least(F.lit(100.0), F.greatest(F.lit(0.0), total)), 2))
-          .withColumn("strong_alert", F.coalesce((F.col("rule_score") >= STRONG_RULE) & (F.col("ml_score") >= STRONG_ML),
-                                                 F.lit(False)))
-          .withColumn("young_plan_weight", F.lit(w_young)).withColumn("unknown_event_weight", F.lit(w_unknown)))
+    df = rescore_v2(df, w_young, w_unknown)
     df.write.mode("overwrite").partitionBy("quarter").parquet(f"{config.HDFS_GOLD}/alerts_v2")
 
     v = spark.read.parquet(f"{config.HDFS_GOLD}/alerts_v2").cache()
