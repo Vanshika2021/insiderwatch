@@ -41,6 +41,7 @@ W_ROLE = {"officer": 15, "director": 10, "10% owner": 5}
 W_HISTORY = {"opportunistic": 15, "insufficient_history": 0, "routine": -10}
 W_10B5_1, W_YOUNG, YOUNG_DAYS = -15, 5.0, 90
 W_UNKNOWN_EVENT = 2.88       # alerts_v2 unknown_event_weight (mean rs_event of linked trades with known materiality)
+PLAN_LOOKBACK = 400   # days: Form 4s are due in 2 business days, but late filings exist
 FILING_PARTS = ["rs_size", "rs_role", "rs_history", "rs_10b5_1", "rs_young_plan"]
 
 TRADE_SCHEMA = T.StructType([T.StructField(n, t) for n, t in [
@@ -73,8 +74,12 @@ def lookups(spark, month_start):
                        .select("d", F.first("idx", ignorenulls=True).over(w).alias("d0")).cache())
     labels = F.broadcast(spark.read.option("sep", "\t").csv(config.HDFS_ROUTINE).toDF("owner_cik", "year", "label", "months")
                          .select(F.col("owner_cik").cast("long"), F.col("year").cast("int"), "label").cache())
+    # Only the plan flags of trades that can be filed in the replayed month (trade date up to PLAN_LOOKBACK days before
+    # it). The full table (1.25M rows) re-broadcast every micro-batch thrashes a 1 GB driver.
+    lo, hi = month_start - timedelta(days=PLAN_LOOKBACK), month_start + timedelta(days=40)
     plan = F.broadcast(
-        spark.read.parquet(f"{config.HDFS_GOLD}/plan_flags").select("accession_number", "trans_sk", "plan_text")
+        spark.read.parquet(f"{config.HDFS_GOLD}/plan_flags").where(F.col("trans_date").between(F.lit(lo), F.lit(hi)))
+        .select("accession_number", "trans_sk", "plan_text")
         .join(spark.read.parquet(f"{config.HDFS_GOLD}/plan_age").select("accession_number", "trans_sk", "plan_age_days"),
               ["accession_number", "trans_sk"], "left").cache())
     hist = F.broadcast(
