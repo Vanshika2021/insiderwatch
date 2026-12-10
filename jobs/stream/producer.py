@@ -13,6 +13,10 @@ is only known after 5 trading days. So each 8-K is published --reaction-lag-days
 5 trading days) after its filing date, carrying ar_5 and material. The consumer therefore can never use a move
 before it could have been observed.
 
+Memory: the master allows 3 GiB per user, and a Spark producer next to the Spark consumer gets killed. So run it in
+two steps: --dump <file> (Spark, before the consumer starts) writes the month's messages to a JSON-lines file, then
+--from-file <file> publishes them with plain python3 and no Spark (scripts/run_kafka_demo.sh does this).
+
 Sinks: kafka-python (pip install kafka-python-ng into ~/iw_pylibs), else Kafka's kafka-console-producer.sh, or
 --sink files:<dir> to write one JSON file per tick for a local test without Kafka.
 
@@ -27,9 +31,6 @@ import subprocess
 import sys
 import time
 from datetime import date, datetime, timedelta
-
-from pyspark.sql import SparkSession
-from pyspark.sql import functions as F
 
 import config
 
@@ -139,6 +140,7 @@ def make_sink(spec, bootstrap):
 
 
 def load(spark, month, event_days, lag_days):
+    from pyspark.sql import functions as F
     m0 = datetime.strptime(month, "%Y-%m").date()
     m1 = (m0.replace(day=28) + timedelta(days=4)).replace(day=1)          # first day of next month
     tr = (spark.read.parquet(f"{config.HDFS_SILVER}/silver_trades")
@@ -185,13 +187,32 @@ def main():
     ap.add_argument("--max-days", type=int, default=0, help="stop after N simulated days (0 = all)")
     ap.add_argument("--sink", default="auto", help="auto | kafka-python | console | files:<dir>")
     ap.add_argument("--bootstrap", default=config.KAFKA_BOOTSTRAP)
+    ap.add_argument("--dump", default="", help="write the month's messages to this JSON-lines file and exit (Spark)")
+    ap.add_argument("--from-file", default="", help="publish from a --dump file, without Spark")
     a = ap.parse_args()
 
-    spark = (SparkSession.builder.appName("insiderwatch-kafka-producer")
-             .config("spark.sql.parquet.datetimeRebaseModeInRead", "CORRECTED").getOrCreate())
-    spark.sparkContext.setLogLevel("WARN")
-    m0, trades, events = load(spark, a.month, a.event_days, a.reaction_lag_days)
-    spark.stop()
+    if a.from_file:
+        with open(a.from_file) as f:
+            rows = [json.loads(line) for line in f]
+        head = rows[0]
+        m0 = date.fromisoformat(head["month_start"])
+        trades = [r["msg"] for r in rows[1:] if r["kind"] == "trades"]
+        events = [r["msg"] for r in rows[1:] if r["kind"] == "events"]
+    else:
+        from pyspark.sql import SparkSession
+        spark = (SparkSession.builder.appName("insiderwatch-kafka-producer")
+                 .config("spark.sql.parquet.datetimeRebaseModeInRead", "CORRECTED").getOrCreate())
+        spark.sparkContext.setLogLevel("WARN")
+        m0, trades, events = load(spark, a.month, a.event_days, a.reaction_lag_days)
+        spark.stop()
+        if a.dump:
+            with open(a.dump, "w") as f:
+                f.write(json.dumps({"month_start": m0.isoformat(), "month": a.month}) + "\n")
+                for kind, rows in (("trades", trades), ("events", events)):
+                    for m in rows:
+                        f.write(json.dumps({"kind": kind, "msg": m}) + "\n")
+            print(f"wrote {len(trades):,} trades and {len(events):,} 8-Ks to {a.dump}")
+            return
     plan = schedule(m0, trades, events)
     topics = {"trades": f"iw-trades-{a.netid}", "events": f"iw-events-{a.netid}"}
     last_day = max(p[0] for p in plan) if plan else 0

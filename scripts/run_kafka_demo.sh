@@ -38,12 +38,17 @@ else
   echo "kafka-topics.sh not found; relying on broker auto-create of iw-trades-$NETID / iw-events-$NETID"
 fi
 
+# 1. Spark step first, alone (3 GiB per-user cap on the master): dump the month's messages to a file.
+DUMP=~/iw_replay_$MONTH.jsonl
+IW_RUN=full spark-submit --master yarn --deploy-mode client --driver-memory 1g --py-files config.py \
+  jobs/stream/producer.py --netid "$NETID" --month "$MONTH" --dump "$DUMP" 2> ~/iw_kafka_dump.err | tail -1
+
 CONSUMER="IW_RUN=full spark-submit --master yarn --deploy-mode client --driver-memory 1g --executor-memory 2g \
 --num-executors 2 --packages $PKG --py-files config.py jobs/stream/consumer.py --netid $NETID --month $MONTH --reset \
 2> ~/iw_kafka_consumer.err"
-PRODUCER="sleep 75; PYTHONPATH=~/iw_pylibs IW_RUN=full spark-submit --master yarn --deploy-mode client --driver-memory 1g \
---py-files config.py jobs/stream/producer.py --netid $NETID --month $MONTH --seconds-per-day $SPD \
-2> ~/iw_kafka_producer.err"
+# 2. the producer publishes from that file with plain python3 (no Spark, little memory)
+PRODUCER="sleep 75; PYTHONPATH=~/iw_pylibs:. python3 jobs/stream/producer.py --netid $NETID --month $MONTH \
+--seconds-per-day $SPD --from-file $DUMP 2> ~/iw_kafka_producer.err"
 
 tmux kill-session -t iw-kafka 2>/dev/null || true
 tmux new-session -d -s iw-kafka -x 220 -y 60 "bash -lc '$CONSUMER; exec bash'"
