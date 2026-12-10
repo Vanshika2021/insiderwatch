@@ -104,7 +104,7 @@ def main():
         .fillna("0", FLAGS).cache()
     link = link_table(spark, day0, t.select("issuer_cik").distinct(), er).cache()
     real = cells(t.join(link, ["issuer_cik", "d0"], "left").withColumn("seed", F.lit(-1)), "seed", FLAGS).toPandas()
-    plac = cells(placebo_days(t, (0, SEEDS - 1), ["issuer_cik", *FLAGS]).join(link, ["issuer_cik", "d0"], "left"),
+    plac = cells(placebo_days(t, (0, SEEDS - 1), ["issuer_cik", "trans_code", *FLAGS]).join(link, ["issuer_cik", "d0"], "left"),
                  "seed", FLAGS).toPandas()
     res["placebo"] = {}
     for f in FLAGS + ["all"]:
