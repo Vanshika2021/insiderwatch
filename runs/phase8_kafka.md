@@ -67,6 +67,7 @@ silver_events + event_returns (M .. M+45d) ─► producer.py ──► Kafka iw
    - A stateful running median (`applyInPandasWithState`) would close this gap, at the cost of more state.
 3. **Plan footnotes come from a lookup on the trade's key.** That works for a replay of historical filings. A truly live system would have to parse the footnote text from the filing itself (as `jobs/analysis/plan_flags.py` does in batch).
 4. **No ML score live** (see the table above).
+5. **Late Form 4 filings.** When a trade is reported weeks or months late, the 8-Ks between the trade and the filing are already public when the trade arrives. The replay only streams 8-Ks from the month onward, so those links are missed live. A static lookup of past 8-Ks at filing time would fix this (see the results).
 
 ## How to run
 
@@ -97,7 +98,50 @@ On the fake data lake from `tests/fake_lake.py`, run with `producer.py --sink fi
 The table below is written by `compare_batch.py` after the cluster run.
 
 <!-- RESULTS:START -->
-_Not run on the cluster yet._
+Run on 2026-12-10 on the NYU cluster (YARN, client mode) by dr3956: `scripts/run_kafka_demo.sh dr3956 2025-03 4`. Trades filed in March 2025 and the 8-Ks up to mid-May were replayed at 4 s per simulated day: **10,449 trades and 16,434 8-Ks in 328 s**. Then `compare_batch.py` ran against `gold/alerts_v2`.
+
+| Check | Value |
+|---|---:|
+| Trades streamed (filing rows) | 10,449 |
+| … also in batch `alerts_v2` (compared) | 10,269 |
+| Stream rows by type | filing 10,449, 8k 9,835 |
+| Final live score = batch rule_score (±0.5) | **9,610 (93.6%)** |
+| Filing-time parts = batch parts without the 8-K (±0.5) | 8,980 (87.4%) |
+| Same linked 8-K as batch (or none in both) | **10,140 (98.7%)** |
+| Mean absolute score difference | 0.35 points |
+| Live alerts (score ≥ 70) / batch rule_score ≥ 70 / both | **36 / 37 / 36** |
+| Batch strong alerts in this month / reached the live alert line | **26 / 25** |
+| Trades with watch_score ≥ 35 at filing | 223 (2.2%) |
+| Median days from trade filing to its 8-K update | 18 (n = 5,673) |
+| Trades where `rs_size` differs | 580 (5.6%) |
+| Trades where `rs_role` differs | 0 (0.0%) |
+| Trades where `rs_history` differs | 0 (0.0%) |
+| Trades where `rs_10b5_1` differs | 0 (0.0%) |
+| Trades where `rs_young_plan` differs | 0 (0.0%) |
+| Trades where `rs_event` differs | 56 (0.5%) |
+| Trades where `rs_proximity` differs | 129 (1.3%) |
+
+**What this shows**
+
+- **The live system reaches the same conclusions as the batch job, just later.**
+  - 36 of the 37 trades that batch scores ≥ 70 also crossed 70 live, with no false extras.
+  - 25 of the 26 batch strong alerts in March reached the live alert line.
+  - The typical wait is **18 days** from the Form 4 filing to the 8-K update. That is the 8-K arriving, plus the 5 trading days needed to see its move.
+- **Where the scores differ, and why**
+  - **Size (580 trades).** Insider history is frozen at the start of the month (difference 2 above).
+  - **8-K parts (56 / 129 trades).** These are mostly **late Form 4 filings**. The largest gaps are trades from 2024 that were only reported in March 2025 (e.g. FUNC lots dated 2024-07-16 and 2025-01-16).
+    - Batch links them to an 8-K filed after the *trade*. But that 8-K was already public before the Form 4 was *filed*, so the replay never sends it.
+    - A real deployment should also look up past 8-Ks (a static join) for trades reported late. See difference 5.
+- **What filings look like at filing time.** At filing, only 2.2% of trades reach a watch score of 35, and none can reach 70 (the maximum without the 8-K is 50). The score becomes decisive only when the news arrives.
+
+**Two problems found and fixed on the cluster**
+
+Both are in the current code.
+1. **The consumer was killed for memory** (3 GiB per-user cap on the master), with a Spark producer running next to it. The producer now saves the month to a file with Spark first, then publishes from it with plain Python.
+2. **The driver thrashed in garbage collection.** It re-broadcast the full 10b5-1 plan lookup (1.25M rows) on every micro-batch. The lookup is now limited to trades from 400 days before the month (134,712 rows).
+
+![Live replay: WATCH lines at filing, ALERT lines when a material 8-K arrives](phase8_kafka_demo.gif)
+
+The GIF above is a 1-minute stop-motion of the run, made from browser screenshots of the SSH session. An MP4 version is on the shared Drive.
 <!-- RESULTS:END -->
 
-**Recording:** _link to the 1–2 minute screen recording here._ Upload it to the shared Drive; videos stay out of git.
