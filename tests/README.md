@@ -23,9 +23,6 @@ $SS --py-files config.py jobs/stream/consumer.py --netid test --source files:/tm
 sleep 25; $SS --py-files config.py jobs/stream/producer.py --netid test --seconds-per-day 1 --sink files:/tmp/kstream
 $SS --py-files config.py jobs/stream/compare_batch.py
 
-# Task H: prices (needs a prices_supplement.csv in /tmp/iw_lake/insider/shared/full/supplement/)
-$SS --py-files config.py jobs/analysis/missing_prices.py
-$SS --py-files config.py,jobs/returns.py jobs/prices_supplement.py
 ```
 
 `IW_HDFS_HOME` only changes the base path in `config.py`. On the cluster it is unset, so nothing changes there.

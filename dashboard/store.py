@@ -63,6 +63,7 @@ def filings_from_trades(t):
                 lots=("trans_sk", "count"), total_value=("value", "sum"), plan=("plan", "max"),
                 young_plan=("young_plan", "max"), rule_score=("rule_score", "max"), ml_score=("ml_score", "max"),
                 strong_alert=("strong_alert", "max"), strong_alert_v1=("strong_alert_v1", "max"),
+                review_young_plan=("review_young_plan", lambda s: bool(s.fillna(False).astype(bool).any())),
                 event_filing_date=("event_filing_date", "first"), event_items=("event_items", "first"),
                 event_ar_5=("event_ar_5", "first"), event_material=("event_material", "first"),
                 direction_match=("direction_match", "first"), days_to_event=("days_to_event", "first"))
@@ -105,8 +106,9 @@ class ParquetStore:
         return self.prices[self.prices.ticker == ticker].sort_values("date")
 
     def candidate_trades(self, min_rule):
-        return self.trades[(self.trades.rule_score >= min_rule) | self.trades.strong_alert
-                           | self.trades.strong_alert_v1.fillna(False)]
+        t = self.trades
+        rv = t["review_young_plan"].fillna(False).astype(bool) if "review_young_plan" in t else False
+        return t[(t.rule_score >= min_rule) | t.strong_alert | t.strong_alert_v1.fillna(False).astype(bool) | rv]
 
     def stats(self):
         t = self.trades
@@ -166,7 +168,7 @@ class MongoStore:
 
     def candidate_trades(self, min_rule):
         return self._q("trades", {"$or": [{"rule_score": {"$gte": float(min_rule)}}, {"strong_alert": True},
-                                          {"strong_alert_v1": True}]}, "trades")
+                                          {"strong_alert_v1": True}, {"review_young_plan": True}]}, "trades")
 
     def stats(self):
         s = self._agg([{"$group": {"_id": None, "trades": {"$sum": 1}, "first": {"$min": "$trans_date"},

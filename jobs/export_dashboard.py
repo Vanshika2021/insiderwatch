@@ -13,6 +13,10 @@ and silver_prices, and writes (new paths only) under <run>/export/dashboard/:
             weekly (last trading day of each week) for the rest, so the file stays small. Column freq = D / W.
   meta/     one JSON line with row counts, the sample fraction and the build time.
 
+Phase 5f tables are used when they exist (Rithwik's PR): silver_prices_supplement adds closes for tickers Stooq lacks,
+gold/event_returns_supplement fills 8-K returns / materiality that were missing, and gold/campaign_alerts +
+campaign_lots add each trade's campaign (total $, lots) and the separate review_young_plan flag.
+
 Each table is written as a single zstd Parquet file, so the whole folder can be copied with gcloud scp.
 
   IW_RUN=full spark-submit --master yarn --deploy-mode client --driver-memory 1g --executor-memory 4g \
@@ -41,8 +45,29 @@ TRADE_COLS = [
     "rs_event", "rs_proximity", "rs_size", "rs_role", "rs_history", "rs_10b5_1", "rs_young_plan",
     "rule_score", "rule_score_v1", "ml_score", "strong_alert", "strong_alert_v1",
     "days_to_event", "event_accession", "event_form", "event_filing_date", "event_items", "event_ar_5",
-    "event_material", "direction_match", "materiality_unknown", "ar_5", "ar_20", "ar_60", "year",
+    "event_material", "direction_match", "materiality_unknown", "ar_5", "ar_20", "ar_60",
+    "review_young_plan", "campaign_value", "campaign_lots", "year",
 ]
+
+
+def exists(spark, path):
+    jvm = spark._jvm
+    p = jvm.org.apache.hadoop.fs.Path(path)
+    return p.getFileSystem(spark._jsc.hadoopConfiguration()).exists(p)
+
+
+def add_campaigns(spark, t):
+    """review_young_plan and campaign totals from Phase 5f (gold/campaign_alerts via campaign_lots), if built."""
+    g = config.HDFS_GOLD
+    if not (exists(spark, f"{g}/campaign_alerts") and exists(spark, f"{g}/campaign_lots")):
+        print("no Phase 5f campaign tables; review_young_plan left null")
+        return (t.withColumn("review_young_plan", F.lit(None).cast("boolean"))
+                .withColumn("campaign_value", F.lit(None).cast("double")).withColumn("campaign_lots", F.lit(None).cast("long")))
+    c = spark.read.parquet(f"{g}/campaign_alerts").select(
+        "campaign_id", "review_young_plan", F.col("total_value").alias("campaign_value"),
+        F.col("n_lots").cast("long").alias("campaign_lots"))
+    lots = spark.read.parquet(f"{g}/campaign_lots").select("accession_number", "trans_sk", "campaign_id")
+    return t.join(lots.join(c, "campaign_id"), ["accession_number", "trans_sk"], "left").drop("campaign_id")
 
 
 def build_trades(spark, keep_rule, keep_tickers, frac, seed):
@@ -58,7 +83,9 @@ def build_trades(spark, keep_rule, keep_tickers, frac, seed):
                      .otherwise(F.when(F.col("shares_owned_after") > 0, F.col("shares") / F.col("shares_owned_after"))))
          .withColumn("pct_of_holdings", F.when(F.col("pct_of_holdings").between(0, 1), F.col("pct_of_holdings")))
          .withColumn("year", F.year("trans_date")))
+    t = add_campaigns(spark, t)
     keep = (F.col("strong_alert") | F.coalesce("strong_alert_v1", F.lit(False))
+            | F.coalesce("review_young_plan", F.lit(False))
             | (F.col("rule_score") >= keep_rule) | F.col("ticker").isin(keep_tickers))
     t = t.withColumn("_keep", keep)
     if frac < 1.0:
@@ -92,6 +119,12 @@ def main():
           .join(spark.read.parquet(f"{config.HDFS_GOLD}/event_returns")
                 .select("cik", "accession_number", "ar_1", "ar_5", "ar_20", "material"), ["cik", "accession_number"], "left")
           .join(F.broadcast(ciks), "cik"))
+    if exists(spark, f"{config.HDFS_GOLD}/event_returns_supplement"):   # Phase 5f: returns for 8-Ks Stooq lacked
+        sup = spark.read.parquet(f"{config.HDFS_GOLD}/event_returns_supplement").select(
+            "cik", "accession_number", *[F.col(c).alias(f"s_{c}") for c in ["ar_1", "ar_5", "ar_20", "material"]])
+        ev = ev.join(sup, ["cik", "accession_number"], "left")
+        for c in ["ar_1", "ar_5", "ar_20", "material"]:
+            ev = ev.withColumn(c, F.coalesce(c, f"s_{c}")).drop(f"s_{c}")
     n_events = ev.count()
     ev.coalesce(1).write.mode("overwrite").parquet(f"{out}/events")
 
@@ -100,6 +133,9 @@ def main():
                           | F.col("ticker").isin(keep_tickers)).select("ticker")
              .union(spark.createDataFrame([(t,) for t in keep_tickers + ["SPY"]], "ticker string")).distinct())
     p = spark.read.parquet(f"{config.HDFS_SILVER}/silver_prices").select("ticker", "date", "close")
+    if exists(spark, f"{config.HDFS_SILVER}/silver_prices_supplement"):  # Phase 5f second source, only days Stooq lacks
+        sp = spark.read.parquet(f"{config.HDFS_SILVER}/silver_prices_supplement").select("ticker", "date", "close")
+        p = p.unionByName(sp.join(p.select("ticker", "date"), ["ticker", "date"], "left_anti"))
     p_daily = p.join(F.broadcast(daily), "ticker").withColumn("freq", F.lit("D"))
     wk = F.date_trunc("week", "date")
     p_weekly = (p.join(F.broadcast(tickers.join(daily, "ticker", "left_anti")), "ticker")
@@ -114,6 +150,7 @@ def main():
             "trades": n_trades, "events": n_events, "prices": n_prices, "sample_frac": args.sample_frac,
             "keep_rule": args.keep_rule, "keep_tickers": keep_tickers,
             "strong_alerts_v2": trades.where("strong_alert").count(),
+            "review_young_plan": trades.where("review_young_plan").count(),
             "tickers_daily": daily.count(), "tickers": tickers.count()}
     spark.createDataFrame([(json.dumps(meta),)], "value string").coalesce(1).write.mode("overwrite").text(f"{out}/meta")
     print(json.dumps(meta, indent=2))

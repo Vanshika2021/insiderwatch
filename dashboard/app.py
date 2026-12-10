@@ -59,9 +59,16 @@ def stats():
     return get_store().stats()
 
 
+def flag(v):
+    """True for True / numpy.bool_(True); False for False, None and NaN."""
+    return bool(v) if v is not None and not (isinstance(v, float) and pd.isna(v)) else False
+
+
 def review_label(row):
     if row.get("strong_alert"):
         return "⚑ Worth review (strong)"
+    if flag(row.get("review_young_plan")):
+        return "Review: young plan + large campaign"
     if row.get("rule_score", 0) >= 70:
         return "Worth a look (rule)"
     return ""
@@ -132,8 +139,14 @@ def score_breakdown(row):
                         + ("; trade was on the **right side**" if row.get("direction_match") else ""))
         else:
             st.markdown("- No 8-K in the 30 trading days after the trade.")
+        if pd.notna(row.get("campaign_value")):
+            st.markdown(f"- Part of a campaign of **{row['campaign_lots']:.0f} lots, ${row['campaign_value']:,.0f}** "
+                        "(same insider, company and direction, gaps under 30 days)")
         if row.get("strong_alert"):
             st.warning("Strong alert: rule score ≥ 70 and ML score ≥ 95. Worth review — not proof of wrongdoing.")
+        if flag(row.get("review_young_plan")):
+            st.info("Compliance review flag (Phase 5f): a 10b5-1 plan traded within 30 days of adoption, in a campaign "
+                    "above the 95th percentile of size. This is a pattern to check, not a sign of better timing.")
 
 
 # ---------- charts ----------
@@ -193,6 +206,9 @@ def page_overview():
     c[2].metric("Insiders", f"{s['insiders']:,}")
     c[3].metric("Strong alerts (trades)", f"{s['strong_trades']:,}")
     c[4].metric("Strong alerts (filings)", f"{s['strong_filings']:,}")
+    if m.get("review_young_plan"):
+        st.caption(f"Plus {m['review_young_plan']:,} trades with the separate Phase 5f review flag "
+                   "(young 10b5-1 plan + very large campaign).")
     if m.get("sample_frac", 1.0) < 1.0:
         st.caption(f"This export keeps every strong alert and every trade with rule score ≥ {m['keep_rule']:.0f}, "
                    f"plus a {m['sample_frac']:.0%} random sample of the other trades.")
@@ -333,10 +349,14 @@ def page_top():
     min_ml = f3.slider("Min ML score", 0, 100, 0)
     roles = f4.multiselect("Role", ["officer", "director", "10% owner", "other"], default=[])
     codes = f5.multiselect("Buy / sell", ["P", "S"], default=["P", "S"])
+    with_review = st.toggle("Also list the Phase 5f review flag (young 10b5-1 plan + very large campaign), "
+                            "whatever its score", value=False)
     t = get_store().candidate_trades(min(min_rule, 50))
     if version.startswith("v1"):
         t = t.assign(rule_score=t["rule_score_v1"], strong_alert=t["strong_alert_v1"].fillna(False))
-    t = t[(t["rule_score"] >= min_rule) & (t["ml_score"].fillna(-1) >= min_ml) & t["trans_code"].isin(codes)]
+    review = t["review_young_plan"].fillna(False).astype(bool) if "review_young_plan" in t else False
+    t = t[(((t["rule_score"] >= min_rule) & (t["ml_score"].fillna(-1) >= min_ml)) | (with_review & review))
+          & t["trans_code"].isin(codes)]
     if roles:
         t = t[t["owner_role"].isin(roles)]
     yrs = sorted(t["trans_date"].dt.year.dropna().unique().astype(int))
@@ -352,7 +372,8 @@ def page_top():
     c[0].metric("Filings", f"{len(f):,}")
     c[1].metric("Strong-alert filings", int(f["strong_alert"].sum()))
     c[2].metric("Total value", f"${f['total_value'].sum() / 1e6:,.1f}M")
-    f["status"] = f["strong_alert"].map({True: "⚑ Worth review (strong)", False: "Worth a look"})
+    f["status"] = [("⚑ Worth review (strong)" if sa else "Review: young plan + large campaign" if flag(rv)
+                    else "Worth a look") for sa, rv in zip(f["strong_alert"], f["review_young_plan"])]
     f["event_items"] = f["event_items"].map(items_text)
     show = ["status", "first_trans_date", "ticker", "issuer_name", "owner_name", "owner_role", "trans_code", "lots",
             "total_value", "plan", "rule_score", "ml_score", "event_filing_date", "event_items", "event_ar_5",

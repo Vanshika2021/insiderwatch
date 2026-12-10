@@ -34,6 +34,13 @@ The first run creates `dashboard/.venv` and installs `requirements.txt`. The app
 
    Prices are daily for tickers with a strong alert or a case ticker, and weekly for the rest. That keeps the file small.
 
+   When Rithwik's Phase 5f tables exist, the export uses them too:
+   - `silver_prices_supplement` adds Yahoo closes for tickers Stooq lacks.
+   - `event_returns_supplement` fills in missing 8-K returns and materiality.
+   - `campaign_alerts` / `campaign_lots` add each trade's campaign ($ total and lots) and the separate `review_young_plan` flag.
+
+   The app shows that flag as its own "Review: young plan + large campaign" status, kept apart from strong alerts as `runs/phase5f_cases.md` recommends. It is the only flag that surfaces Peizer (Ontrak).
+
 2. **On your laptop**, copy the export into `dashboard/data/`:
 
    ```bash
