@@ -31,3 +31,8 @@ __pycache__/
 .venv/
 .DS_Store
 .ipynb_checkpoints/
+
+# Keep these text files
+!requirements.txt
+!**/requirements.txt
+!tests/README.md
