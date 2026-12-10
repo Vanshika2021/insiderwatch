@@ -16,6 +16,17 @@ All raw data lives under `/user/va2652_nyu_edu/insider/raw/`:
 | `stooq/stooq_us_daily.csv` | All Stooq US daily price files combined. Stooq's `<TICKER>` column is kept as is, with `market` (e.g. `nasdaq stocks`) and `source_file` (e.g. `aapl.us.txt`) added |
 | `tickers/company_tickers.json` | SEC CIK-to-ticker map |
 
+## Kafka live replay (Task D)
+
+`jobs/stream/producer.py` replays one month of Form 4 trades, and the 8-Ks that follow them, into Kafka topics `iw-trades-<netid>` and `iw-events-<netid>`. `jobs/stream/consumer.py` (Spark Structured Streaming) gives each trade a live watch score when it is filed. It updates the score when a later 8-K's move is known, and writes to `shared/full/stream/alerts`. `jobs/stream/compare_batch.py` compares the live scores with `gold/alerts_v2`.
+
+```bash
+scripts/run_kafka_demo.sh <netid> 2025-03 10      # fresh topics + tmux window (consumer top, producer bottom)
+tmux attach -t iw-kafka
+```
+
+Method, why the live score differs from the batch `rule_score`, and results: `runs/phase8_kafka.md`.
+
 ## Scripts
 
 - `scripts/download_missing.sh`: downloads any missing source files into `~/sec_zips`. It identifies itself to SEC with a User-Agent header and stays under 10 requests per second.
@@ -60,17 +71,6 @@ All raw data lives under `/user/va2652_nyu_edu/insider/raw/`:
 - `jobs/checks/returns_verify.py`: recomputes sample returns by hand and summarizes the gold tables.
 - `jobs/checks/routine_summary.py`: label counts per year for `routine/`, a Spark SQL recomputation of the reducer rule, and example insiders.
 - `jobs/checks/price_coverage.py`: `silver_prices` coverage per ticker and the trade-to-price match rate.
-
-## Kafka live replay (Task D)
-
-`jobs/stream/producer.py` replays one month of Form 4 trades, and the 8-Ks that follow them, into Kafka topics `iw-trades-<netid>` and `iw-events-<netid>`. `jobs/stream/consumer.py` (Spark Structured Streaming) gives each trade a live watch score when it is filed. It updates the score when a later 8-K's move is known, and writes to `shared/full/stream/alerts`. `jobs/stream/compare_batch.py` compares the live scores with `gold/alerts_v2`.
-
-```bash
-scripts/run_kafka_demo.sh <netid> 2025-03 10      # fresh topics + tmux window (consumer top, producer bottom)
-tmux attach -t iw-kafka
-```
-
-Method, why the live score differs from the batch `rule_score`, and results: `runs/phase8_kafka.md`.
 
 ## Full 2015–2025 run
 
