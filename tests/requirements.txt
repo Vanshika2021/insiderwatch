@@ -1,0 +1,7 @@
+# Local test dependencies (Java 17 or 21 is needed for pyspark). Versions match the cluster where it matters.
+pytest
+pyspark==3.5.3
+numpy==1.26.4
+pandas==2.2.3
+pyarrow==17.0.0
+scikit-learn==1.5.2
