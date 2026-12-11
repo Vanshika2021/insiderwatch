@@ -221,9 +221,13 @@ def page_overview():
         "**51.7%** of the time vs **44.2%** for random dates (+7.5 pp, clustered z = +12.6; Phase 5c).\n"
         "- **Real rules show up in the data:** insiders trade *less* often right before earnings (blackout windows), "
         "and after the 2023 SEC 10b5-1 rule the plan-trade edge fell from +7.9 to +2.9 pp (Phase 5d).\n"
-        "- **Honest limits:** none of the 3 real SEC cases we checked is flagged yet — missing prices (Ontrak) and "
-        "trades never reported on Form 4 (Comtech, DWAC).")
+        "- **The 3 real SEC cases:** none is a strong alert. **Peizer (Ontrak)** is caught only by the separate "
+        "young-plan review flag: all 180 of his 2021 sale lots, a $30.3M campaign that began 1 day after his 10b5-1 "
+        "plan was adopted (Phase 5f). Ontrak still has no price data in Stooq or Yahoo, so the timing of his trades "
+        "cannot be scored. **Comtech** and **DWAC** cannot be caught from Form 4 data, because the trading at issue "
+        "was never reported on Form 4.")
     by = s["by_year"].rename(columns={"trans_date": "year"})
+    by = by[by["year"].between(2015, 2025)]   # a few late filings and typo dates fall outside the study window
     fig = go.Figure([go.Bar(x=by["year"], y=by["trades"], name="Trades", marker_color="#8ab17d"),
                      go.Scatter(x=by["year"], y=by["strong"], name="Strong alerts", yaxis="y2",
                                 mode="lines+markers", line=dict(color="#e76f51"))])
@@ -299,7 +303,11 @@ def page_timeline():
     if lo is None:
         st.info("No trades or 8-Ks for this company.")
         return
-    rng = st.slider("Window", lo.date(), hi.date(), (max(lo.date(), (hi - pd.Timedelta(days=730)).date()), hi.date()))
+    # default: the last 2 years, but reaching back far enough to include the year before the latest insider trade
+    start = hi - pd.Timedelta(days=730)
+    if len(trades):
+        start = min(start, trades["trans_date"].max() - pd.Timedelta(days=365))
+    rng = st.slider("Window", lo.date(), hi.date(), (max(lo, start).date(), hi.date()))
     a, b = pd.Timestamp(rng[0]), pd.Timestamp(rng[1])
     tw = trades[trades["trans_date"].between(a, b)]
     ew = events[events["filing_date"].between(a, b)]
