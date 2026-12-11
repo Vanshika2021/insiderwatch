@@ -29,6 +29,7 @@ def main():
     ap.add_argument("--out", default=os.path.join(os.path.dirname(HERE), "runs", "dashboard"))
     ap.add_argument("--search", default="OTRK", help="text typed into the Search page")
     ap.add_argument("--timeline", default="", help="ticker to open on the timeline page (default: search result)")
+    ap.add_argument("--sells-only", action="store_true", help="on the Search page, show sales only (e.g. Peizer's Ontrak sales)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     with sync_playwright() as p:
@@ -49,6 +50,13 @@ def main():
         page.get_by_label("Ticker, company or insider name").fill(a.search)
         page.keyboard.press("Enter")
         wait_idle(page, 3)
+        if a.sells_only:
+            chip = page.get_by_role("button", name="Remove Buys (P)")
+            if not chip.count():
+                chip = page.locator("[data-baseweb='tag']", has_text="Buys (P)").locator("span[role='presentation']")
+            if chip.count():
+                chip.first.click()
+                wait_idle(page, 3)
         # select the first trade row so the score breakdown shows
         canvas = page.query_selector("[data-testid='stDataFrame']")
         if canvas:
