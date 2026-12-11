@@ -2,6 +2,89 @@
 
 InsiderWatch is a CS-GY 6513 (Big Data) course project that surveils insider trading using only public SEC data. It joins SEC Form 3/4/5 insider-transaction data sets, EDGAR quarterly form indexes and bulk company submissions with Stooq daily US prices and the SEC CIK-to-ticker map, covering 2015–2025 (44 quarters). It runs on NYU's Dataproc cluster with HDFS, Spark and Kafka.
 
+## Architecture
+
+Data flows from public sources into a read-only `raw/` layer on HDFS, then into cleaned **silver** tables and scored **gold** tables. From gold it goes on to the analysis write-ups, the ML model, the dashboard, and a live Kafka replay. Spark runs on YARN; the routine/opportunistic labels come from Hadoop Streaming MapReduce. A PNG for slides is in `docs/architecture.png` (source: `docs/architecture.mmd`).
+
+```mermaid
+flowchart LR
+  subgraph SRC["Public sources"]
+    direction TB
+    F345["SEC Form 3/4/5 data sets<br/>44 quarters 2015–2025"]
+    IDX["EDGAR form index<br/>(8-K filings)"]
+    SUB["EDGAR submissions<br/>(8-K item codes)"]
+    STQ["Stooq US daily prices"]
+    TIK["SEC CIK → ticker map"]
+    YF["Yahoo Finance<br/>(missing tickers, laptop)"]
+  end
+
+  subgraph RAW["HDFS raw/ (read-only, single copy)"]
+    RAWD["form345/ · form_idx/ · submissions.jsonl<br/>stooq_us_daily.csv · company_tickers.json"]
+  end
+
+  subgraph SILVER["Silver: Spark on YARN"]
+    direction TB
+    ST["silver_trades<br/>1.25M open-market P/S trades"]
+    SP["silver_prices<br/>17.3M daily closes"]
+    SE["silver_events<br/>800k 8-Ks + items"]
+    SPS["silver_prices_supplement"]
+  end
+
+  subgraph MR["MapReduce: Hadoop Streaming"]
+    RL["routine labels<br/>210k insider-years"]
+  end
+
+  subgraph GOLD["Gold: Spark on YARN"]
+    direction TB
+    ER["event_returns<br/>8-K abnormal returns, material"]
+    TR["trade_returns<br/>ar vs SPY / EW / market model"]
+    PF["plan_flags · plan_age<br/>10b5-1 plans"]
+    AL["alerts → alerts_v2<br/>rule_score + Isolation Forest ml_score"]
+    SUPG["trade/event_returns_supplement"]
+  end
+
+  subgraph OUT["Analysis and serving"]
+    direction TB
+    AN["Analysis 5a–5f<br/>replication, placebo, 10b5-1, SEC cases<br/>runs/*.md"]
+    ML["Phase 6 ML model<br/>GBT, time split"]
+    EXP["export/dashboard<br/>Parquet"]
+    DB["Streamlit dashboard<br/>Parquet or MongoDB"]
+  end
+
+  subgraph STREAM["Live replay"]
+    direction TB
+    PR["producer.py"]
+    K[("Kafka<br/>iw-trades · iw-events")]
+    CS["Spark Structured Streaming<br/>watch score → 8-K update"]
+    SA["stream/alerts"]
+  end
+
+  F345 & IDX & SUB & STQ & TIK --> RAWD
+  RAWD --> ST & SP & SE
+  YF --> SPS
+  ST --> RL
+  SP --> ER & TR
+  SE --> ER
+  ST --> TR & PF
+  RL --> AL
+  ER & TR --> AL
+  PF --> AL
+  SPS --> SUPG
+  AL --> AN & ML & EXP
+  SUPG --> AN
+  EXP --> DB
+  ST & SE --> PR --> K --> CS --> SA
+  RL & PF -. lookups .-> CS
+```
+
+| Layer | Tables | Built by |
+|---|---|---|
+| raw | SEC Form 3/4/5, EDGAR form index and submissions, Stooq prices, CIK-to-ticker map | `scripts/download_missing.sh`, `scripts/load_hdfs.sh` |
+| silver | `silver_trades`, `silver_prices`, `silver_events`, `silver_prices_supplement` | `jobs/ingest_clean.py`, `jobs/build_events.py`, `jobs/prices_supplement.py` |
+| MapReduce | `routine`, `routine_ps` | `jobs/mr/` (Hadoop Streaming) |
+| gold | `event_returns`, `trade_returns`, `alerts`, `alerts_by_filing`, `plan_flags`, `plan_age`, `alerts_v2`, `*_returns_supplement` | `jobs/returns.py`, `jobs/alerts.py`, `jobs/analysis/plan_*.py`, `jobs/alerts_v2.py`, `jobs/prices_supplement.py` |
+| serving | `export/dashboard/` → Streamlit app; Kafka topics → `stream/alerts` | `jobs/export_dashboard.py`, `dashboard/`, `jobs/stream/` |
+
 ## HDFS layout
 
 All raw data lives under `/user/va2652_nyu_edu/insider/raw/`:
@@ -120,3 +203,22 @@ The steps:
 Run results are in `runs/`.
 
 Two cluster quirks matter for the Spark jobs. First, each user on the master is capped at 3 GiB of memory, so a larger driver gets killed (exit 137). Second, the default deploy mode is `cluster`, so `--deploy-mode client` must be given explicitly.
+
+## Dashboard (Task C)
+
+`jobs/export_dashboard.py` writes a slim export of `gold/alerts_v2`, the linked 8-Ks and prices to `shared/full/export/dashboard/`. It is new files only. `dashboard/` is a Streamlit app with five pages: search, company timeline, top alerts, the timing (placebo) test, and an overview. It reads the export as Parquet, or from MongoDB.
+
+```bash
+# cluster
+IW_RUN=full spark-submit --master yarn --deploy-mode client --driver-memory 1g --executor-memory 4g \
+  --num-executors 4 --py-files config.py jobs/export_dashboard.py
+hdfs dfs -get -f /user/va2652_nyu_edu/insider/shared/full/export/dashboard ~/iw_dashboard_export
+# laptop
+dashboard/fetch_export.sh && dashboard/run.sh      # http://localhost:8501
+```
+
+See `dashboard/README.md`. Screenshots are in `runs/dashboard/`.
+
+## Testing without the cluster
+
+`tests/fake_lake.py` builds a small fake data lake with the real table layouts. Point `config.py` at it with `IW_HDFS_HOME=file:///tmp/iw_lake` (unset on the cluster). The real jobs then run on it with `spark-submit --master 'local[2]'`. See `tests/README.md`.
