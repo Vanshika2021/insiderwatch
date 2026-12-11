@@ -4,7 +4,8 @@ import os
 START_YEAR = 2015
 END_YEAR = 2025
 
-HDFS_HOME = "/user/va2652_nyu_edu"
+# IW_HDFS_HOME lets tests point every path at a local folder (e.g. file:///tmp/iw_lake); unset on the cluster.
+HDFS_HOME = os.environ.get("IW_HDFS_HOME", "/user/va2652_nyu_edu")
 HDFS_RAW = f"{HDFS_HOME}/insider/raw"
 # Teammates have rwx here (HDFS ACLs); raw/ is read-only for them.
 HDFS_SHARED = f"{HDFS_HOME}/insider/shared"
