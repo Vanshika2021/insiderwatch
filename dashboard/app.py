@@ -424,7 +424,7 @@ def page_placebo():
     c[0].metric("Right side of big news", "51.7%", "+7.5 pp vs 44.2% by chance")
     c[1].metric("Followed by a material 8-K", "5.4%", "-1.3 pp vs chance: blackout windows", delta_color="off")
     c[2].metric("10b5-1 plan edge after the 2023 rule (trade-weighted)", "+2.9 pp",
-                "-5.0 pp; not significant with companies weighted equally", delta_color="off")
+                "-5.0 pp; not significant per company", delta_color="off")
     for img, cap in [("phase5c_chart.png", "Direction match: real trades vs 100 random-date runs"),
                      ("phase5c_breakdown.png", "Where the edge is: by buy/sell, role, label, plan, timing and 8-K type"),
                      ("phase5d_10b51.png", "10b5-1 plan trades before vs after the 2023 SEC rule")]:
