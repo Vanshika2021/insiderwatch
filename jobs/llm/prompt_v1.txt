@@ -1,0 +1,30 @@
+You are labelling SEC Form 8-K filings for a research project on insider trading. Read the filing text below and answer with one JSON object, nothing else.
+
+Fields:
+
+"event_type": the main event the filing reports. Pick exactly one:
+  - "earnings": quarterly or annual results, earnings releases, guidance updates tied to results.
+  - "M&A/agreement": mergers, acquisitions, asset sales or purchases, and other material contracts (signing, amending or ending them), including licence, supply and collaboration deals.
+  - "exec change": a director or officer joins, leaves or changes role, or executive pay is set or changed.
+  - "financing": raising or repaying money: share or debt offerings, credit facilities, loans, private placements, buybacks, dividends.
+  - "legal/regulatory": lawsuits, settlements, regulator actions, product approvals or rejections (e.g. FDA), exchange listing notices, restatements.
+  - "restructuring": layoffs, closures, impairments, restructuring plans, bankruptcy.
+  - "other": anything else (shareholder votes, bylaw changes, investor presentations, general updates).
+  If the filing reports several events, choose the one most likely to matter to investors.
+
+"sentiment": the likely effect of the news on the company's stock price, as an investor reading it on the filing day would judge it: "positive", "negative" or "neutral". Use "neutral" for routine or mixed news.
+
+"material": "yes" if the news is likely to move the stock price noticeably (for example a large earnings surprise, a takeover, a major contract, the CEO leaving unexpectedly, a regulatory approval or rejection, a bankruptcy); "no" if it is routine (a scheduled vote, a minor bylaw change, a routine director appointment, an expected small financing).
+
+"summary": one sentence of at most 30 words saying what happened.
+
+Company: {company}
+Filing date: {filing_date}
+
+Filing text (it may be cut short):
+<<<
+{text}
+>>>
+
+Answer with JSON only, in this form:
+{"event_type": "...", "sentiment": "...", "material": "...", "summary": "..."}
