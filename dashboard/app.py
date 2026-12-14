@@ -219,8 +219,10 @@ def page_overview():
         "(long-short spread about 0.00% per month, Phases 5a–5b).\n"
         "- **But timing does matter:** when a big 8-K follows a trade, insiders are on the right side "
         "**51.7%** of the time vs **44.2%** for random dates (+7.5 pp, clustered z = +12.6; Phase 5c).\n"
-        "- **Real rules show up in the data:** insiders trade *less* often right before earnings (blackout windows), "
-        "and after the 2023 SEC 10b5-1 rule the plan-trade edge fell from +7.9 to +2.9 pp (Phase 5d).\n"
+        "- **Real rules show up in the data:** non-plan insiders make only 11% of their trades in the 20 trading days "
+        "before earnings vs 33% by chance (blackout windows; Phase 5g). After the 2023 SEC 10b5-1 rule the plan-trade "
+        "edge fell from +7.9 to +2.9 pp when every trade counts (Phase 5d), but that drop does not hold up when each "
+        "company is weighted equally (+9.2 to +6.1 pp, not significant; Phase 5g).\n"
         "- **The 3 real SEC cases:** none is a strong alert. **Peizer (Ontrak)** is caught only by the separate "
         "young-plan review flag: all 180 of his 2021 sale lots, a $30.3M campaign that began 1 day after his 10b5-1 "
         "plan was adopted (Phase 5f). Ontrak still has no price data in Stooq or Yahoo, so the timing of his trades "
@@ -421,7 +423,8 @@ def page_placebo():
     c = st.columns(3)
     c[0].metric("Right side of big news", "51.7%", "+7.5 pp vs 44.2% by chance")
     c[1].metric("Followed by a material 8-K", "5.4%", "-1.3 pp vs chance: blackout windows", delta_color="off")
-    c[2].metric("10b5-1 plan edge after the 2023 rule", "+2.9 pp", "-5.0 pp (was +7.9 pp before)", delta_color="off")
+    c[2].metric("10b5-1 plan edge after the 2023 rule (trade-weighted)", "+2.9 pp",
+                "-5.0 pp; not significant with companies weighted equally", delta_color="off")
     for img, cap in [("phase5c_chart.png", "Direction match: real trades vs 100 random-date runs"),
                      ("phase5c_breakdown.png", "Where the edge is: by buy/sell, role, label, plan, timing and 8-K type"),
                      ("phase5d_10b51.png", "10b5-1 plan trades before vs after the 2023 SEC rule")]:
@@ -433,7 +436,7 @@ def page_placebo():
         "after earnings), but when big news does follow, they are on the right side well above chance. The edge is "
         "real in aggregate and weak for any single trade, which is why alerts combine it with size, role and pattern.\n\n"
         "**Caveat.** This shows better-than-chance timing, not that anyone used inside information; some of it may "
-        "be momentum or contrarian trading. Details: `runs/phase5c.md`, `runs/phase5d_10b51.md`.")
+        "be momentum or contrarian trading. Details: `runs/phase5c.md`, `runs/phase5d_10b51.md`, `runs/phase5g.md`.")
 
 
 def page_missing():
