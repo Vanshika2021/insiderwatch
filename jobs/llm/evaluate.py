@@ -1,10 +1,10 @@
 """Phase 10, step 4b: how good are the LLM labels?
 
-1. Hand labels vs LLM (the blind sheet): accuracy per field with a 95% Wilson interval, Cohen's kappa, the score of
-   always guessing the most common hand label (a baseline), and the event_type confusion matrix.
+1. Reference labels vs LLM (the blind sheet): agreement per field with a 95% Wilson interval, Cohen's kappa, the score
+   of always guessing the most common reference label (a baseline), and the event_type confusion matrix.
 2. SEC item codes vs LLM event_type (all labelled filings): does the label match what the item codes say? Only
    filings whose items point to a definite type count (llm_lib.ITEM_EVENT); 7.01/8.01-only filings are skipped.
-   The same check for the hand labels shows how far item codes are from a careful human reading.
+   The same check for the reference labels shows how far item codes are from a careful independent reading.
 3. Stock reaction vs LLM: LLM "material" against our price-based `material` flag (|ar_5| above the 90th percentile),
    and LLM sentiment against the sign of the 5-day abnormal return for filings with a material move.
 
@@ -54,7 +54,7 @@ def confusion(pairs, cats):
     for h, l in pairs:
         m[h][l] += 1
     used = [c for c in cats if any(m[c].values()) or any(m[h][c] for h in cats)]
-    head = "| hand \\ LLM | " + " | ".join(used) + " | total |\n|---|" + "---:|" * (len(used) + 1) + "\n"
+    head = "| reference \\ LLM | " + " | ".join(used) + " | total |\n|---|" + "---:|" * (len(used) + 1) + "\n"
     body = ""
     for h in used:
         body += f"| **{h}** | " + " | ".join(str(m[h][l]) if m[h][l] else "·" for l in used) + \
@@ -76,13 +76,13 @@ def hand_section(hand, labels):
         if any(row[f] for f in llm_lib.LABEL_FIELDS):
             filled.append(row)
     if errors:
-        raise SystemExit("fix these hand labels first:\n  " + "\n  ".join(errors))
+        raise SystemExit("fix these reference labels first:\n  " + "\n  ".join(errors))
     if not filled:
-        return "Hand labels: the sheet is not filled in yet.\n", []
+        return "Reference labels: the sheet is not filled in yet.\n", []
 
     out = [f"Reference-labelled filings: **{len(filled)}** of {len(hand)} on the sheet "
            f"({sum(r['accession_number'] in lab for r in filled)} also have an LLM label).\n",
-           "| Field | n | LLM = hand | Agreement | 95% CI | Cohen's κ | Always-majority baseline |",
+           "| Field | n | LLM = reference | Agreement | 95% CI | Cohen's κ | Always-majority baseline |",
            "|---|---:|---:|---:|---:|---:|---:|"]
     pairs_ev, disagreements = [], []
     for f in llm_lib.LABEL_FIELDS:
@@ -95,12 +95,12 @@ def hand_section(hand, labels):
         out.append(f"| {f} | {n} | {k} | **{pct(k, n)}** | {ci(k, n)} | {kap:.2f} | {base} |")
         if f == "event_type":
             pairs_ev = pairs
-    out.append("\n**event_type confusion matrix** (rows: hand label, columns: LLM label)\n")
+    out.append("\n**event_type confusion matrix** (rows: reference label, columns: LLM label)\n")
     out.append(confusion(pairs_ev, llm_lib.EVENT_TYPES))
     for r in filled:
         l = lab.get(r["accession_number"])
         if l and r["event_type"] and r["event_type"] != l["event_type"]:
-            disagreements.append(f"- {r['company']} ({l['filing_date']}, items {l['items']}): hand "
+            disagreements.append(f"- {r['company']} ({l['filing_date']}, items {l['items']}): reference "
                                  f"**{r['event_type']}**, LLM **{l['event_type']}**. LLM summary: {l['summary']}")
     if disagreements:
         out.append("**event_type disagreements**\n")

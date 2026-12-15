@@ -8,14 +8,14 @@
   - `material`: yes or no.
   - A one-line `summary`.
 - **How the labels are checked.**
-  - **Blind hand labels.** A random 75 of the 300 are labelled by hand on a sheet that shows no LLM answers, item codes or returns.
-    In this run the sheet was labelled by Claude Opus 5.5.
+  - **Blind reference labels.** A random 75 of the 300 are labelled on a sheet that shows no LLM answers, item codes or returns.
+    The sheet was built for people to fill in; in this run it was labelled by Claude Opus 5.5.
   - **SEC item codes.** For example, item 2.02 should come out as earnings.
   - **Our own stock-reaction data.** The price-based `material` flag and the sign of the 5-day abnormal return, from `gold/event_returns`.
 - **Why it is small.** The proposal planned to label all 800k 8-Ks with an open model on Ray/vLLM. The NYU Dataproc cluster has no GPU, so that is out:
   - A small CPU model would take about a minute per filing on the master, within the 3 GiB per-user cap.
   - Labelling every filing through an API would cost real money and take days under free-tier rate limits.
-  - 300 filings is enough to measure how accurate the labels are. That is the question the proposal's accuracy check asked.
+  - 300 filings is enough to check the labels against the SEC item codes and a set of reference labels. That is the check of the LLM labels the proposal asked for.
 - **What it is not.** The labels are not joined into the alert score. They are keyed by `accession_number`, so they can be joined to `silver_events` and the trades later.
 
 ## Pipeline
@@ -25,7 +25,7 @@ silver_events + gold/event_returns ──► export_8k_list.py (Spark) ──►
      ──► sample_8ks.py (seed 6513) ──► runs/phase10_llm/sample_8ks.csv (300 rows)
      ──► fetch_8k_text.py (EDGAR, cached) ──► ~/iw_llm/texts.jsonl
      ──► label_8ks.py (Gemini, temperature 0, prompt_v1.txt) ──► runs/phase10_llm/llm_labels.{csv,parquet}
-     ──► make_hand_sheet.py ──► runs/phase10_llm/hand_labels.csv (filled in by hand)
+     ──► make_hand_sheet.py ──► runs/phase10_llm/hand_labels.csv (reference labels, filled in blind)
      ──► evaluate.py ──► results block below
 ```
 
@@ -36,10 +36,10 @@ silver_events + gold/event_returns ──► export_8k_list.py (Spark) ──►
 | Download | `jobs/llm/fetch_8k_text.py` | Fetches the `-index.htm` page, the main 8-K document and EX-99.1 (else the first EX-99.x). Sends a User-Agent with a name and email, makes at most 5 requests a second (SEC allows 10), and backs off on 429/5xx. Every file is cached per accession |
 | Text | `jobs/llm/llm_lib.py` | Strips HTML and drops the hidden inline-XBRL header. Removes the cover page (everything before the first `Item x.xx`) and the signature block. Keeps the first 4,000 characters of the 8-K and the first 6,000 of the press release, or 10,000 of the 8-K when there is no exhibit |
 | Label | `jobs/llm/label_8ks.py` + `jobs/llm/prompt_v1.txt` | Gemini `generateContent` at temperature 0, with a JSON response schema whose enums are the allowed values. Every answer is validated again and bad answers are retried. Logs the requested model, the model version the API reports, the prompt hash and token counts. Resumable |
-| Hand sheet | `jobs/llm/make_hand_sheet.py` | 75 random filings (seed 6514), shuffled. Shows the EDGAR link and, in a separate file, the exact text the model read |
-| Check | `jobs/llm/evaluate.py` | Accuracy per field (95% Wilson interval), Cohen's κ, an always-majority baseline, the event_type confusion matrix, agreement with item codes, and a comparison with the stock reaction |
+| Reference sheet | `jobs/llm/make_hand_sheet.py` | 75 random filings (seed 6514), shuffled. Shows the EDGAR link and, in a separate file, the exact text the model read |
+| Check | `jobs/llm/evaluate.py` | Agreement per field (95% Wilson interval), Cohen's κ, an always-majority baseline, the event_type confusion matrix, agreement with item codes, and a comparison with the stock reaction |
 | Runner | `scripts/run_llm_labels.sh` | One step per call: `export`, `sample`, `fetch`, `label`, `sheet`, `evaluate` |
-| Tests | `tests/test_llm_labels.py` | Index parsing, HTML to text, truncation, sampling, label validation, hand-label reader, cache and User-Agent. No network |
+| Tests | `tests/test_llm_labels.py` | Index parsing, HTML to text, truncation, sampling, label validation, reference-label reader, cache and User-Agent. No network |
 
 ## How to run (cluster master)
 
@@ -63,7 +63,7 @@ Everything after `export` uses only the Python standard library, so it runs with
 - **Download:** about 900 requests, roughly 3–5 minutes.
 - **Labelling:** under about $2 on a paid Flash-class model; free tier if its daily request limit allows 300 calls (otherwise rerun the next day: the script resumes). At the default 10 requests per minute, about 30 minutes.
 
-## Hand-labelling guide
+## Reference-labelling guide
 
 Label from the filing itself, not from the stock move.
 - `event_type`: the main event. If there are several, pick the one an investor would care most about.
@@ -100,15 +100,15 @@ Sampled 8-Ks: **300**. Labelled ok: **300**, no text downloaded: 0, model errors
 
 Reference-labelled filings: **75** of 75 on the sheet (75 also have an LLM label).
 
-| Field | n | LLM = hand | Agreement | 95% CI | Cohen's κ | Always-majority baseline |
+| Field | n | LLM = reference | Agreement | 95% CI | Cohen's κ | Always-majority baseline |
 |---|---:|---:|---:|---:|---:|---:|
 | event_type | 75 | 67 | **89.3%** | 80%–94% | 0.87 | 25.3% (exec change) |
 | sentiment | 75 | 63 | **84.0%** | 74%–91% | 0.66 | 69.3% (neutral) |
 | material | 75 | 62 | **82.7%** | 73%–90% | 0.62 | 73.3% (no) |
 
-**event_type confusion matrix** (rows: hand label, columns: LLM label)
+**event_type confusion matrix** (rows: reference label, columns: LLM label)
 
-| hand \ LLM | earnings | M&A/agreement | exec change | financing | legal/regulatory | restructuring | other | total |
+| reference \ LLM | earnings | M&A/agreement | exec change | financing | legal/regulatory | restructuring | other | total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | **earnings** | 14 | · | 1 | · | · | · | · | 15 |
 | **M&A/agreement** | · | 13 | · | · | · | · | · | 13 |
@@ -120,14 +120,14 @@ Reference-labelled filings: **75** of 75 on the sheet (75 also have an LLM label
 
 **event_type disagreements**
 
-- CVS HEALTH Corp (2023-12-05, items 7.01,9.01): hand **other**, LLM **financing**. LLM summary: CVS Health held its 2023 Investor Day, reiterating 2023 guidance, initiating 2024 projections, announcing a 10% dividend increase, and introducing new business models.
-- ICF International, Inc. (2020-07-06, items 2.02,9.01): hand **other**, LLM **earnings**. LLM summary: ICF International announced it will release its second quarter 2020 financial results and host a conference call on August 4, 2020.
-- Aurora Innovation, Inc. (2025-05-08, items 2.02,5.02,9.01): hand **earnings**, LLM **exec change**. LLM summary: Aurora Innovation announced the departure of its co-founder and Chief Product Officer Sterling Anderson, alongside reporting its first quarter 2025 financial results.
-- Aptevo Therapeutics Inc. (2022-11-04, items 1.01,3.03,9.01): hand **other**, LLM **M&A/agreement**. LLM summary: Aptevo Therapeutics entered into Amendment No. 2 to its Rights Agreement, extending the final expiration date to November 4, 2023.
-- National Vision Holdings, Inc. (2020-04-07, items 7.01,9.01): hand **other**, LLM **restructuring**. LLM summary: National Vision provided a COVID-19 update announcing temporary store closures, associate furloughs, and expense reduction initiatives.
-- JAKKS PACIFIC INC (2019-09-23, items 5.03,9.01): hand **other**, LLM **M&A/agreement**. LLM summary: JAKKS Pacific amended its Certificate of Designations to extend the deadline for entering into a definitive acquisition agreement to October 15, 2019.
-- LM FUNDING AMERICA, INC. (2024-09-25, items 2.02,9.01): hand **other**, LLM **earnings**. LLM summary: LM Funding America reported its Bitcoin production and mining operational updates for the month ended August 31, 2024.
-- Tarsus Pharmaceuticals, Inc. (2022-05-03, items 8.01): hand **other**, LLM **legal/regulatory**. LLM summary: Tarsus Pharmaceuticals updated the risk factors in its Form 10-K related to clinical drug development and commercialization of its product candidates.
+- CVS HEALTH Corp (2023-12-05, items 7.01,9.01): reference **other**, LLM **financing**. LLM summary: CVS Health held its 2023 Investor Day, reiterating 2023 guidance, initiating 2024 projections, announcing a 10% dividend increase, and introducing new business models.
+- ICF International, Inc. (2020-07-06, items 2.02,9.01): reference **other**, LLM **earnings**. LLM summary: ICF International announced it will release its second quarter 2020 financial results and host a conference call on August 4, 2020.
+- Aurora Innovation, Inc. (2025-05-08, items 2.02,5.02,9.01): reference **earnings**, LLM **exec change**. LLM summary: Aurora Innovation announced the departure of its co-founder and Chief Product Officer Sterling Anderson, alongside reporting its first quarter 2025 financial results.
+- Aptevo Therapeutics Inc. (2022-11-04, items 1.01,3.03,9.01): reference **other**, LLM **M&A/agreement**. LLM summary: Aptevo Therapeutics entered into Amendment No. 2 to its Rights Agreement, extending the final expiration date to November 4, 2023.
+- National Vision Holdings, Inc. (2020-04-07, items 7.01,9.01): reference **other**, LLM **restructuring**. LLM summary: National Vision provided a COVID-19 update announcing temporary store closures, associate furloughs, and expense reduction initiatives.
+- JAKKS PACIFIC INC (2019-09-23, items 5.03,9.01): reference **other**, LLM **M&A/agreement**. LLM summary: JAKKS Pacific amended its Certificate of Designations to extend the deadline for entering into a definitive acquisition agreement to October 15, 2019.
+- LM FUNDING AMERICA, INC. (2024-09-25, items 2.02,9.01): reference **other**, LLM **earnings**. LLM summary: LM Funding America reported its Bitcoin production and mining operational updates for the month ended August 31, 2024.
+- Tarsus Pharmaceuticals, Inc. (2022-05-03, items 8.01): reference **other**, LLM **legal/regulatory**. LLM summary: Tarsus Pharmaceuticals updated the risk factors in its Form 10-K related to clinical drug development and commercialization of its product candidates.
 
 ### 2. SEC item codes vs event_type
 
@@ -155,10 +155,10 @@ Agreement 60.3% of 300. Of the 29 filings whose stock moved materially, the LLM 
 
 ## Limitations
 
-- **Small sample.** With 75 hand labels, a 95% confidence interval on an accuracy of about 80% is roughly ±9 points. Per-class numbers for rare types (restructuring, legal/regulatory) rest on a handful of filings.
+- **Small sample.** With 75 reference labels, a 95% confidence interval on an agreement rate of about 80% is roughly ±9 points. Per-class numbers for rare types (restructuring, legal/regulatory) rest on a handful of filings.
 - **Model reference labels.** The sheet was labelled by Claude Opus 5.5, not people, so two models can share the same mistakes. `sentiment` and `material` are subjective anyway.
 - The proposal planned 200 hand labels; we used 75 labels from a second model (Claude Opus) because of time.
-- **Item codes are an imperfect check.** One 8-K can carry several items, and 7.01/8.01 can mean anything, so those filings are left out of the item-code check. The hand labels' own agreement with item codes is shown next to the LLM's for scale.
+- **Item codes are an imperfect check.** One 8-K can carry several items, and 7.01/8.01 can mean anything, so those filings are left out of the item-code check. The reference labels' own agreement with item codes is shown next to the LLM's for scale.
 - **Truncated input.** The model sees about 10,000 characters per filing. News buried deep in a long filing can be missed.
 - **Stock reaction is not ground truth.** A filing can move the stock for other reasons on the same days, such as market news or other filings. Earnings releases often come with guidance that matters more than the headline.
 - **The hosted model can change.** The model version is logged per row, but the same name can point to a newer version later, so a rerun may not match exactly even at temperature 0.
