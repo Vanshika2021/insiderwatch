@@ -1,22 +1,22 @@
 # InsiderWatch: presentation outline (15 minutes in total)
 
-Slides: `docs/final_presentation.pptx` (7 slides, at most 5 minutes; each slide's speaker notes start with its target time and speaker). Rubric: live demo 10 points, presentation 5, Q&A 5, so the demo and Q&A get the rest of the slot.
+Slides: `docs/final_presentation.pptx` (7 slides, at most 5 minutes; each slide's speaker notes start with its target time). Rubric: live demo 10 points, presentation 5, Q&A 5, so the demo and Q&A get the rest of the slot.
 
 ## Timing
 
-| Time | Slide | Speaker |
-|---|---|---|
-| 0:00–0:20 | 1. Title and team: who built what | Vanshika Agrawal |
-| 0:20–1:00 | 2. Problem and objectives | Rithwik Amajala |
-| 1:00–2:00 | 3. Architecture and data at scale | Vanshika Agrawal |
-| 2:00–3:00 | 4. Key results: timing test, alerts, SEC cases | Rithwik Amajala |
-| 3:00–3:40 | 5. Add-ons: live streaming and LLM labels | Deeksha Ravishankar |
-| 3:40–4:20 | 6. Challenges and changes from the proposal | Deeksha Ravishankar |
-| 4:20–4:30 | 7. "Live demo" divider | Deeksha Ravishankar |
-| 4:30–10:30 | **Live demo** (dashboard, then Kafka) | Deeksha Ravishankar (suggested; agree as a team) |
-| 10:30–15:00 | Questions (see `docs/qa_crib_sheet.md`) | everyone |
+| Time | Slide |
+|---|---|
+| 0:00–0:20 | 1. Title and team: who built what |
+| 0:20–1:00 | 2. Problem and objectives |
+| 1:00–2:00 | 3. Architecture and data at scale |
+| 2:00–3:00 | 4. Key results: timing test, alerts, SEC cases |
+| 3:00–3:40 | 5. Add-ons: live streaming and LLM labels |
+| 3:40–4:20 | 6. Challenges and changes from the proposal |
+| 4:20–4:30 | 7. "Live demo" divider |
+| 4:30–10:30 | **Live demo** (dashboard, then Kafka) |
+| 10:30–15:00 | Questions (see `docs/qa_crib_sheet.md`) |
 
-Every NYU NetID on the title slide must be present at the demo slot. Results cut from the slides (trading around earnings, the 10b5-1 analysis, the ML model, replication, storage tests) are in the report's section 5 and in the crib sheet, for Q&A.
+The speaker notes are written so any of us can present any slide. Agree beforehand who presents which part. Every NYU NetID on the title slide must be present at the demo slot. Results cut from the slides (trading around earnings, the 10b5-1 analysis, the ML model, replication, storage tests) are in the report's section 5 and in the crib sheet, for Q&A.
 
 ## Before the slot (about 15 minutes ahead)
 
@@ -29,7 +29,7 @@ Every NYU NetID on the title slide must be present at the demo slot. Results cut
 
    Open http://localhost:8501 and click through every page once. The first load reads the 129 MB trades file; after that, pages are cached and fast.
 2. **Cluster: SSH in and attach the cluster terminal** in a second window (`gcloud compute ssh nyu-dataproc-m --zone us-central1-f`, then `cd ~/insiderwatch`). If `gcloud` asks to re-authenticate, run `gcloud auth login` first.
-3. **Decide on the Kafka run (team decision).** `scripts/run_kafka_demo.sh` starts the consumer with `--reset`. That **deletes and rewrites `shared/full/stream/alerts` and its checkpoints**, the output of Deeksha's recorded run. Its results are already in `runs/phase8_kafka.md`, so the report does not depend on it, but agree on it before running live. If you'd rather not touch it, use the backup GIF.
+3. **Decide on the Kafka run (team decision).** `scripts/run_kafka_demo.sh` starts the consumer with `--reset`. That **deletes and rewrites `shared/full/stream/alerts` and its checkpoints**, the output of the recorded cluster run (2026-12-10). Its results are already in `runs/phase8_kafka.md`, so the report does not depend on it, but agree on it before running live. If you'd rather not touch it, use the backup GIF.
 4. **Open the backups** in a third window: `runs/dashboard/*.png` and `runs/phase8_kafka_demo.gif`.
 
 ## Live demo (about 6 minutes)

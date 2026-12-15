@@ -110,11 +110,11 @@ const notes = (slide, lines) => slide.addNotes(lines.join("\n"));
   });
   s.addText(REPO, { x: FOOT_X, y: H - 0.5, w: 6, h: 0.3, fontFace: FONT, fontSize: 12, color: C.white, margin: 0, valign: "middle", hyperlink: { url: `https://${REPO}` }, isTextBox: true, objectName: "repo" });
   logo(s, true);
-  notes(s, ["~20 s · Vanshika Agrawal",
-    "- Who we are; each column says who built what (from our git history)",
+  notes(s, ["~20 s",
+    "- Who we are; each column says who built what",
+    "- Slides take about five minutes; most of our slot is the live demo and questions",
     "- Repo link at the bottom: code, run write-ups, report",
-    "- The question: using only public SEC data, do insiders trade ahead of big company news, better than chance?",
-    "- Hand over to Rithwik"]);
+    "- The question: using only public SEC data, do insiders trade ahead of big company news, better than chance?"]);
 }
 
 // ---------------------------------------------------------------- 2. problem + objectives
@@ -134,41 +134,49 @@ const notes = (slide, lines) => slide.addNotes(lines.join("\n"));
     s.addText(head, { x: x + 0.95, y: y + 0.3, w: cw - 1.2, h: 0.5, fontFace: FONT, fontSize: 20, bold: true, color: C.violet, valign: "middle", margin: 0, isTextBox: true, objectName: `goal head ${head}` });
     s.addText(text, { x: x + 0.3, y: y + 0.95, w: cw - 0.6, h: ch - 1.05, fontFace: FONT, fontSize: 15, color: C.ink, valign: "top", margin: 0, isTextBox: true, objectName: `goal text ${head}` });
   });
-  notes(s, ["~40 s · Rithwik Amajala",
+  notes(s, ["~40 s",
     "- Form 4: every insider trade is public within 2 business days",
     "- Hard part: linking trades to later company news and judging whether the timing is unusual, across millions of records",
     "- Six goals, left to right: ingest, label insiders, link and score trades, test against chance and real SEC cases, stream live, serve on a dashboard",
     "- Data: 44 quarters of Form 3/4/5 data sets, EDGAR 8-K indexes and item codes, Stooq daily prices",
-    "- Framing: every alert means \"worth review\", never proof of wrongdoing",
-    "- Hand over to Vanshika"]);
+    "- Framing: every alert means \"worth review\", never proof of wrongdoing"]);
 }
 
 // ---------------------------------------------------------------- 3. architecture + data
 {
   const s = content("Architecture and data at scale");
-  const im = fitImage(s, "docs/architecture.png", M, 1.45, 8.3, 4.6, "InsiderWatch architecture diagram");
-  s.addText("HDFS · Spark on YARN · Hadoop Streaming (MapReduce) · Kafka + Structured Streaming · Spark ML · Streamlit",
-    { x: M, y: 1.45 + im.h + 0.15, w: 8.3, h: 0.6, fontFace: FONT, fontSize: 14, color: C.muted, margin: 0, valign: "top", isTextBox: true, objectName: "tools" });
-  const x = M + 8.3 + 0.35, cw = W - M - x, ch = 1.18;
-  [["1.25M", "insider trades"], ["800K", "8-K filings"], ["17.3M", "daily prices"], ["36 min", "2015–2025 full run"]]
-    .forEach(([v, l], i) => stat(s, v, l, x, 1.45 + i * (ch + 0.12), cw, ch, { inline: 1.55, size: 28 }));
-  notes(s, ["~60 s · Vanshika Agrawal",
-    "- Left to right: public sources → read-only raw/ zone on HDFS (one copy, ~14.6 GB) → Spark cleans into silver → gold scores → dashboard and Kafka replay",
+  const steps = [["SEC + price data", "Form 4 · EDGAR 8-Ks · Stooq prices"], ["HDFS raw zone", "read-only, one copy"],
+    ["Spark: silver tables", "PySpark on YARN"], ["Gold: scores & tests", "MapReduce · Spark ML"],
+    ["Dashboard / Kafka stream", "Streamlit · Kafka + Structured Streaming"]];
+  const gap = 0.42, bw = (W - 2 * M - 4 * gap) / 5, by = 1.7, bh = 1.9;
+  steps.forEach(([box, tools], i) => {
+    const x = M + i * (bw + gap);
+    s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y: by, w: bw, h: bh, rectRadius: 0.08, fill: { color: C.violet }, line: { color: C.violet }, objectName: `flow box ${box}` });
+    s.addText(box, { x: x + 0.12, y: by, w: bw - 0.24, h: bh, fontFace: FONT, fontSize: 22, bold: true, color: C.white, align: "center", valign: "middle", margin: 0, isTextBox: true, objectName: `flow text ${box}` });
+    s.addText(tools, { x, y: by + bh + 0.12, w: bw, h: 0.65, fontFace: FONT, fontSize: 13, color: C.muted, align: "center", valign: "top", margin: 0, isTextBox: true, objectName: `flow tools ${box}` });
+    if (i < steps.length - 1) {
+      s.addShape(pres.shapes.RIGHT_ARROW, { x: x + bw + 0.07, y: by + bh / 2 - 0.16, w: gap - 0.14, h: 0.32, fill: { color: C.grey }, line: { color: C.grey }, objectName: `flow arrow ${i + 1}` });
+    }
+  });
+  const cw = (W - 2 * M - 3 * 0.3) / 4;
+  [["1.25M", "insider trades"], ["800K", "8-K filings"], ["17.3M", "daily prices"], ["36 min", "2015–2025 full run on YARN"]]
+    .forEach(([v, l], i) => stat(s, v, l, M + i * (cw + 0.3), 4.85, cw, 1.75));
+  notes(s, ["~60 s",
+    "- Left to right: public SEC and price data → read-only raw zone on HDFS (one copy, ~14.6 GB) → Spark cleans into silver tables → gold scores and tests → dashboard and Kafka stream",
     "- Silver: 1.25M open-market trades, 800K 8-Ks with item codes, 17.3M daily closes",
     "- MapReduce (Hadoop Streaming) labels 210K insider-years routine vs opportunistic; 0 mismatches against a Spark SQL recheck",
     "- Gold: abnormal returns (stock minus SPY), each trade linked to the next 8-K within 30 trading days",
     "- Material 8-K: top 10% of 5-day moves (|ar_5| ≥ 16.6%)",
-    "- Whole 2015–2025 run: 36 minutes on YARN",
-    "- Cluster rules that shaped the code: 3 GiB memory per user on the master, client deploy mode",
-    "- Hand over to Rithwik"]);
+    "- Whole 2015–2025 run: 36 minutes on YARN; detailed diagram is in the report",
+    "- Cluster rules that shaped the code: 3 GiB memory per user on the master, client deploy mode"]);
 }
 
 // ---------------------------------------------------------------- 4. key results
 {
   const s = content("Key results");
-  heading(s, "Timing test: right side of the next big 8-K", M, 1.45, 6.6);
+  s.addText("Real trades point the same way as the next big news more often than chance", { x: M, y: 1.4, w: 6.6, h: 0.8, fontFace: FONT, fontSize: 20, bold: true, color: C.violet, margin: 0, valign: "top", isTextBox: true, objectName: "chart title" });
   s.addChart(pres.charts.BAR, [{ name: "Direction match", labels: ["Real trades", "Same trades, random dates"], values: [51.7, 44.2] }], {
-    x: M, y: 1.95, w: 6.6, h: 4.65, barDir: "col", chartColors: [C.violet, C.grey], barGapWidthPct: 60,
+    x: M, y: 2.3, w: 6.6, h: 4.35, barDir: "col", chartColors: [C.violet, C.grey], barGapWidthPct: 60,
     showValue: true, dataLabelPosition: "outEnd", dataLabelFormatCode: '0.0"%"', dataLabelFontFace: FONT, dataLabelFontSize: 18, dataLabelFontBold: true, dataLabelColor: C.ink,
     catAxisLabelFontFace: FONT, catAxisLabelFontSize: 14, catAxisLabelColor: C.ink, catAxisLineShow: false,
     valAxisHidden: true, valAxisMinVal: 0, valAxisMaxVal: 60, valGridLine: { style: "none" }, catGridLine: { style: "none" }, showLegend: false,
@@ -181,7 +189,7 @@ const notes = (slide, lines) => slide.addNotes(lines.join("\n"));
     [{ text: "Ontrak: ", bold: true }, { text: "all 180 sales found; flagged by the young-plan review flag" }],
     [{ text: "Comtech, DWAC: ", bold: true }, { text: "no Form 4 trades to find" }],
   ], x, 3.85, cw, 2.75, 17);
-  notes(s, ["~60 s · Rithwik Amajala",
+  notes(s, ["~60 s",
     "- Placebo test: every cluster of trades moved to a random date, 100 times, same issuer and direction",
     "- When a material 8-K follows, real trades are on the right side 51.7% vs 44.2% (clustered z = +12.6)",
     "- Real trades are followed by big news less often (5.4% vs 6.7%): blackout windows",
@@ -189,8 +197,7 @@ const notes = (slide, lines) => slide.addNotes(lines.join("\n"));
     "- Ontrak (Peizer): every sale found, starting a day after his 10b5-1 plan; no price data, so only the review flag catches him",
     "- Comtech, DWAC: the trades were never on Form 4",
     "- Routine vs opportunistic label did not predict returns (in the report)",
-    "- Real edge in aggregate, weak for any single trade",
-    "- Hand over to Deeksha"]);
+    "- Real edge in aggregate, weak for any single trade"]);
 }
 
 // ---------------------------------------------------------------- 5. streaming + LLM
@@ -203,7 +210,7 @@ const notes = (slide, lines) => slide.addNotes(lines.join("\n"));
       heading(s, head, x, 1.5, cw);
       stats.forEach(([v, l], i) => stat(s, v, l, x, 2.1 + i * (ch + 0.25), cw, ch, { inline: 2.0, size: 34 }));
     });
-  notes(s, ["~40 s · Deeksha Ravishankar",
+  notes(s, ["~40 s",
     "- Kafka replays March 2025: each trade is scored when it is filed, updated when the 8-K's move is known (median 18 days later)",
     "- At filing no trade can reach the alert line: half the points need the 8-K",
     "- LLM: no GPU on Dataproc, so 300 sampled 8-Ks went to the Gemini API ($0, free tier)",
@@ -215,30 +222,31 @@ const notes = (slide, lines) => slide.addNotes(lines.join("\n"));
 // ---------------------------------------------------------------- 6. challenges + changes
 {
   const s = content("Challenges and changes from the proposal");
-  const cw = (W - 2 * M - 0.5) / 2;
-  heading(s, "Challenges", M, 1.5, cw);
-  bullets(s, [
+  const cw = (W - 2 * M - 0.5) / 2, y = 1.5, h = 4.9;
+  const cols = [["Challenges", [
     [{ text: "3 GiB memory per user: ", bold: true }, { text: "heavy jobs moved to YARN" }],
     [{ text: "No prices for delisted firms: ", bold: true }, { text: "about 26% of trades" }],
-    [{ text: "Lot weighting: ", bold: true }, { text: "clustered and per-company tests" }],
-  ], M, 2.1, cw, 4.3, 18);
-  const x = M + cw + 0.5;
-  s.addShape(pres.shapes.RECTANGLE, { x, y: 1.45, w: cw, h: 5.15, fill: { color: C.card }, line: { color: C.card }, objectName: "changes card" });
-  heading(s, "Changes from the proposal", x + 0.3, 1.65, cw - 0.6);
-  bullets(s, [
+    [{ text: "Lot weighting: ", bold: true }, { text: "tests clustered by company" }],
+    [{ text: "Small files on HDFS: ", bold: true }, { text: "combined before loading" }]]],
+  ["Changes from the proposal", [
     [{ text: "LLM on 300 filings: ", bold: true }, { text: "no GPU" }],
     [{ text: "75 Claude reference labels, ", bold: true }, { text: "not 200 hand labels" }],
     [{ text: "raw/ zone ", bold: true }, { text: "used as the bronze layer" }],
-    [{ text: "Parquet kept: ", bold: true }, { text: "Iceberg's gain came from file layout" }],
-  ], x + 0.3, 2.25, cw - 0.6, 4.2, 18);
-  notes(s, ["~40 s · Deeksha Ravishankar",
+    [{ text: "Parquet kept: ", bold: true }, { text: "Iceberg's gain came from file layout" }]]]];
+  cols.forEach(([head, items], i) => {
+    const x = M + i * (cw + 0.5);
+    s.addShape(pres.shapes.RECTANGLE, { x, y, w: cw, h, fill: { color: C.card }, line: { color: C.card }, objectName: `card ${head}` });
+    heading(s, head, x + 0.35, y + 0.3, cw - 0.7);
+    bullets(s, items, x + 0.35, y + 0.95, cw - 0.7, h - 1.2, 21);
+  });
+  notes(s, ["~40 s",
     "- 3 GiB per-user cap on the master killed several drivers → YARN client mode, small drivers",
     "- Stooq has no prices for delisted firms: our biggest blind spot (Ontrak)",
     "- Counting every lot overstated confidence about 4× → cluster by issuer and day",
+    "- HDFS is slow with many small files: 13,343 price files took 79 minutes to copy in the space test",
     "- LLM on a 300-filing sample (no GPU); reference labels from a second model because of time",
     "- raw/ already gives bronze lineage; Iceberg tested, Parquet kept",
-    "- Iceberg test: trade_returns went from 5,632 small Parquet files to 44; the speed-up came from that compaction",
-    "- Hand over to the demo"]);
+    "- Iceberg test: trade_returns went from 5,632 small Parquet files to 44; the speed-up came from that compaction"]);
 }
 
 // ---------------------------------------------------------------- 7. demo divider
@@ -247,8 +255,9 @@ const notes = (slide, lines) => slide.addNotes(lines.join("\n"));
   s.addText("Live demo", { placeholder: "title" });
   s.addText("Dashboard  ·  Kafka live stream", { x: M, y: 3.0, w: 12, h: 0.6, fontFace: FONT, fontSize: 24, color: C.tint, margin: 0, isTextBox: true, objectName: "demo parts" });
   logo(s, true);
-  notes(s, ["~10 s · Deeksha Ravishankar",
+  notes(s, ["~10 s",
     "- Dashboard first (already open), then the Kafka tmux window",
+    "- If anything fails: dashboard screenshots in runs/dashboard/ and the recorded Kafka GIF",
     "- Order and backups: docs/presentation_outline.md"]);
 }
 

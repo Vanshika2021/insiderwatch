@@ -16,10 +16,8 @@ render docs/final_report.docx
 python3 docs/build/fill_toc.py docs/final_report.docx "$OUT/final_report.pdf"   # table-of-contents page numbers
 render docs/final_report.docx
 
-LOGO=""   # docs/nyu_logo.png (or .jpg) if present, trimmed of its white margin; no logo otherwise
-for f in docs/nyu_logo.png docs/nyu_logo.jpg; do
-  if [ -f "$f" ]; then python3 docs/build/crop_logo.py "$f" "$OUT/nyu_logo_trim.png"; LOGO="$OUT/nyu_logo_trim.png"; break; fi
-done
+LOGO=""   # only an official logo, saved as docs/nyu_logo.png, is used (trimmed of its white margin); no logo otherwise
+if [ -f docs/nyu_logo.png ]; then python3 docs/build/crop_logo.py docs/nyu_logo.png "$OUT/nyu_logo_trim.png"; LOGO="$OUT/nyu_logo_trim.png"; fi
 NODE_PATH="$NODE_MODULES" LOGO="$LOGO" node docs/build/build_slides.js
 zip -dq docs/final_presentation.pptx '*/' >/dev/null 2>&1 || true
 render docs/final_presentation.pptx
