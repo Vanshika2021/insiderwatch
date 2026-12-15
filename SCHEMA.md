@@ -327,3 +327,19 @@ Columns:
 | `purged` | The 30-day label window ends outside the trade's split (or past the data). Not used for training or metrics |
 | `rule_tradetime` | `rs_size + rs_role + rs_history + rs_10b5_1` (v1): the trade-time parts of `rule_score` |
 
+
+## Gold: summary_counts (Phase 9)
+
+Path: `shared/full/gold/summary_counts`. Built by `jobs/analysis/summary_counts.py` from `gold/alerts_v2`. One row per (`dim`, `key`).
+
+| Column | Rule |
+|---|---|
+| `dim` | `total`, `company`, `year`, `event_type`, `owner_role` or `trans_code` |
+| `key` | The value: `all`; `<latest ticker> · <latest name> · <issuer_cik>`; year of `trans_date`; the linked 8-K's type (2.02 earnings / 1.01 agreement / 5.02 exec change / other / no 8-K within 30 days); role; P or S |
+| `n_trades`, `n_filings`, `value_usd` | Trades, distinct (owner, accession) filings, total $ |
+| `n_strong`, `n_strong_filings`, `strong_per_1k` | `strong_alert` (v2) trades, their filings, strong per 1,000 trades |
+| `n_proposal_flag`, `n_proposal_filings` | The proposal's flag: `event_material AND direction_match AND label = 'opportunistic'` |
+
+## Gold: iceberg_test (Phase 9)
+
+Path: `shared/full/gold/iceberg_test`, an Apache Iceberg 1.6.1 Hadoop-catalog warehouse (`iw.gold.alerts_v2`, `iw.gold.trade_returns`), written by `jobs/analysis/iceberg_test.py` for the Iceberg vs Parquet comparison. Same rows as the Parquet tables, partitioned by `quarter`. Not read by the pipeline. To read it, start Spark with `--packages org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.6.1` and the catalog settings in that script.

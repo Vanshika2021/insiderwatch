@@ -152,6 +152,7 @@ Method, why the live score differs from the batch `rule_score`, and results: `ru
   ```
 - `jobs/analysis/phase6_model.py`: Phase 6 trade-time model (logistic regression and GBT, time split) to `shared/full/gold/phase6/`. Run it with `scripts/run_phase6.sh` on the master. `jobs/analysis/phase6_check.py` adds concentration and per-cluster metrics, and `jobs/analysis/phase6_chart.py` draws the chart. Results are in `runs/phase6.md`.
 - `jobs/analysis/phase5g_earnings.py`, `jobs/analysis/phase5g_plan_returns.py`: Phase 5g, trading around earnings (blackout windows) and 10b5-1 plan trades before vs after 2023 (timing and post-trade returns). Run with `scripts/run_phase5g.sh` on the master; results are in `runs/phase5g.md`.
+- `jobs/analysis/summary_counts.py`, `jobs/analysis/flag_returns.py`, `jobs/analysis/iceberg_test.py`: Phase 9: flag counts per company / year / event type / role (`gold/summary_counts`), returns after flagged vs other trades, and Iceberg (runtime package) vs Parquet size and read time. Run with `scripts/run_eval.sh`; `scripts/space_test.sh` is the disk-usage (space) test. Results: `runs/phase9_checks.md`.
 - `jobs/checks/alerts_summary.py`: score distributions, top 20 by each score, top-500 overlap.
 - `jobs/checks/returns_verify.py`: recomputes sample returns by hand and summarizes the gold tables.
 - `jobs/checks/routine_summary.py`: label counts per year for `routine/`, a Spark SQL recomputation of the reducer rule, and example insiders.
@@ -173,6 +174,7 @@ python3 -m venv ~/.venvs/iw && ~/.venvs/iw/bin/pip install -r tests/requirements
 | `tests/test_alerts.py` | `jobs/alerts.py`: each `rule_score` part, the 0–100 clamp, ML features, winsorizing |
 | `tests/test_alerts_v2.py` | `jobs/alerts_v2.py`: `plan`, `young_plan` (< 90 days), `materiality_unknown` and its neutral weight, the v2 discount / young-plan points, `strong_alert` |
 | `tests/test_phase5g.py` | `jobs/analysis/phase5g_*.py`: 2.02 earnings dates, earnings calendar and windows, plan groups and the 2023-02-27 split, null-safe winsorizing, the joint insider / issuer bootstrap |
+| `tests/test_eval.py` | `jobs/analysis/summary_counts.py`, `flag_returns.py`: flag definitions, event-type dimension, company label by CIK, counts, signed returns |
 | `tests/test_plan_age.py` | `jobs/analysis/plan_age.py` date parser: the 10 examples in `runs/phase5e.md`, every date format, adopted / modified / dropped keywords, the 100-character window, the known "election made on" miss |
 
 `jobs/alerts_v2.py` was refactored for testing (`add_plan_columns`, `unknown_event_weight`, `rescore_v2`); its output is unchanged.
