@@ -1,0 +1,55 @@
+==== InsiderWatch HDFS space test, host nyu-dataproc-m, user va2652_nyu_edu
+---- BEFORE (2026-11-12 20:40:11)
+count -q -h /user/va2652_nyu_edu:
+       300 K         299.4 K           500 G         485.4 G          112          551             14.6 G /user/va2652_nyu_edu
+du -s -h /user/va2652_nyu_edu/*:
+33.6 K  33.6 K  /user/va2652_nyu_edu/hw2_q1
+14.0 K  14.0 K  /user/va2652_nyu_edu/hw2_q2
+0       0       /user/va2652_nyu_edu/input
+1.9 M   1.9 M   /user/va2652_nyu_edu/input.txt
+14.6 G  14.6 G  /user/va2652_nyu_edu/insider
+18.3 K  18.3 K  /user/va2652_nyu_edu/mr_midterm
+239     239     /user/va2652_nyu_edu/output_q1_top10
+188     188     /user/va2652_nyu_edu/output_q2_vowel_words
+0       0       /user/va2652_nyu_edu/tickets
+BAD placeholder.txt: Expecting value: line 1 column 1 (char 0)
+submissions: wrote 997849 lines, skipped 1 bad files
+stooq: 13311 files, 28116472 rows, 32 empty files skipped
+---- PEAK (2026-11-12 20:57:47)
+count -q -h /user/va2652_nyu_edu:
+       300 K         298.8 K           500 G         472.5 G          206        1.0 K             27.5 G /user/va2652_nyu_edu
+du -s -h /user/va2652_nyu_edu/*:
+33.6 K  33.6 K  /user/va2652_nyu_edu/hw2_q1
+14.0 K  14.0 K  /user/va2652_nyu_edu/hw2_q2
+0       0       /user/va2652_nyu_edu/input
+1.9 M   1.9 M   /user/va2652_nyu_edu/input.txt
+14.6 G  14.6 G  /user/va2652_nyu_edu/insider
+18.3 K  18.3 K  /user/va2652_nyu_edu/mr_midterm
+239     239     /user/va2652_nyu_edu/output_q1_top10
+188     188     /user/va2652_nyu_edu/output_q2_vowel_words
+12.9 G  12.9 G  /user/va2652_nyu_edu/test
+0       0       /user/va2652_nyu_edu/tickets
+du -s -h /user/va2652_nyu_edu/test/*:
+2.7 G   2.7 G   /user/va2652_nyu_edu/test/form345
+28.8 M  28.8 M  /user/va2652_nyu_edu/test/form345_docs
+2.3 G   2.3 G   /user/va2652_nyu_edu/test/stooq
+5.4 G   5.4 G   /user/va2652_nyu_edu/test/submissions
+2.4 G   2.4 G   /user/va2652_nyu_edu/test/zips
+test/ file count: dirs=94 files=488 bytes=13842418941
+Deleted /user/va2652_nyu_edu/test
+---- AFTER (2026-11-12 20:58:09)
+count -q -h /user/va2652_nyu_edu:
+       300 K         299.4 K           500 G         485.4 G          112          551             14.6 G /user/va2652_nyu_edu
+du -s -h /user/va2652_nyu_edu/*:
+33.6 K  33.6 K  /user/va2652_nyu_edu/hw2_q1
+14.0 K  14.0 K  /user/va2652_nyu_edu/hw2_q2
+0       0       /user/va2652_nyu_edu/input
+1.9 M   1.9 M   /user/va2652_nyu_edu/input.txt
+14.6 G  14.6 G  /user/va2652_nyu_edu/insider
+18.3 K  18.3 K  /user/va2652_nyu_edu/mr_midterm
+239     239     /user/va2652_nyu_edu/output_q1_top10
+188     188     /user/va2652_nyu_edu/output_q2_vowel_words
+0       0       /user/va2652_nyu_edu/tickets
+/user/va2652_nyu_edu/test deleted
+SPACE_TEST_COMPLETE
+EXIT=0

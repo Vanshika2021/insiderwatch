@@ -1,0 +1,58 @@
+==== InsiderWatch space test, host nyu-dataproc-m, user va2652_nyu_edu
+source: /home/va2652_nyu_edu/sec_zips (92 zip files)
+---- BEFORE (2026-12-14 23:15:38)
+df -h (local home, /tmp):
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sdb        3.2T  1.1T  2.0T  34% /home
+/dev/sde        196G   40G  147G  22% /tmp
+du -sh local:
+4.2G	/home/va2652_nyu_edu/sec_zips
+hdfs dfs -count -q -h /user/va2652_nyu_edu:
+       300 K         278.9 K           500 G         483.5 G          707       20.4 K             16.5 G /user/va2652_nyu_edu
+hdfs dfs -du -s -h /user/va2652_nyu_edu/insider/*:
+14.6 G  14.6 G  /user/va2652_nyu_edu/insider/raw
+1.9 G   1.9 G   /user/va2652_nyu_edu/insider/shared
+copied zips: 2.5G in 106s
+extracted: 13G, 1011633 files in 313s
+88M	/home/va2652_nyu_edu/iw_space_test_tmp/extracted/2024q1_form345
+91M	/home/va2652_nyu_edu/iw_space_test_tmp/extracted/2022q1_form345
+100M	/home/va2652_nyu_edu/iw_space_test_tmp/extracted/2021q1_form345
+1.8G	/home/va2652_nyu_edu/iw_space_test_tmp/extracted/d_us_txt
+7.6G	/home/va2652_nyu_edu/iw_space_test_tmp/extracted/submissions
+hdfs put: 4712s
+---- PEAK (2026-12-15 00:41:22)
+df -h (local home, /tmp):
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sdb        3.2T  1.1T  2.0T  35% /home
+/dev/sde        196G   40G  147G  22% /tmp
+du -sh local:
+4.2G	/home/va2652_nyu_edu/sec_zips
+15G	/home/va2652_nyu_edu/iw_space_test_tmp
+hdfs dfs -count -q -h /user/va2652_nyu_edu:
+       300 K         265.3 K           500 G         476.6 G          773       33.9 K             23.4 G /user/va2652_nyu_edu
+hdfs dfs -du -s -h /user/va2652_nyu_edu/insider/*:
+14.6 G  14.6 G  /user/va2652_nyu_edu/insider/raw
+1.9 G   1.9 G   /user/va2652_nyu_edu/insider/shared
+6.9 G   6.9 G   /user/va2652_nyu_edu/insider/space_test
+hdfs dfs -du -s -h /user/va2652_nyu_edu/insider/space_test/*:
+4.5 G  4.5 G  /user/va2652_nyu_edu/insider/space_test/extracted
+2.4 G  2.4 G  /user/va2652_nyu_edu/insider/space_test/zips
+hdfs dfs -count /user/va2652_nyu_edu/insider/space_test:
+          65        13829         7395210172 /user/va2652_nyu_edu/insider/space_test
+Deleted /user/va2652_nyu_edu/insider/space_test
+---- AFTER (2026-12-15 00:42:20)
+df -h (local home, /tmp):
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sdb        3.2T  1.1T  2.0T  34% /home
+/dev/sde        196G   40G  147G  22% /tmp
+du -sh local:
+4.2G	/home/va2652_nyu_edu/sec_zips
+hdfs dfs -count -q -h /user/va2652_nyu_edu:
+       300 K         278.9 K           500 G         483.5 G          708       20.4 K             16.5 G /user/va2652_nyu_edu
+hdfs dfs -du -s -h /user/va2652_nyu_edu/insider/*:
+14.6 G  14.6 G  /user/va2652_nyu_edu/insider/raw
+1.9 G   1.9 G   /user/va2652_nyu_edu/insider/shared
+/user/va2652_nyu_edu/insider/space_test deleted
+/home/va2652_nyu_edu/iw_space_test_tmp deleted
+SPACE_TEST_COMPLETE
+EXIT=0
