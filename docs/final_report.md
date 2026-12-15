@@ -24,6 +24,8 @@ The pipeline produces:
 
 Alerts are labelled "worth review" everywhere: they are not evidence of wrongdoing. On top of the pipeline we ran a set of statistical tests, an ML model, a live Kafka replay, a Streamlit dashboard and an LLM labelling step for 8-Ks.
 
+**Team.** Vanshika Agrawal (va2652): data pipeline, MapReduce, alerts and the analyses. Rithwik Amajala (sa9880): unit tests, the ML model, the SEC-case fixes and the LLM run. Deeksha Ravishankar (dr3956): the dashboard, the Kafka stream and the LLM pipeline.
+
 **Objectives.**
 
 1. Load the SEC insider data sets, EDGAR filing indexes and daily prices into HDFS, and clean them with Spark into raw, silver and gold tables.
@@ -102,15 +104,22 @@ Sanity checks on cluster output caught two bugs in our own Phase 5g returns code
 
 # 5. Aspects not covered in the presentation
 
-The talk shows one headline result per phase. These are the details behind them.
+The talk covers the problem, the architecture and data, the timing test, the alerts, the SEC cases, the streaming and LLM add-ons, and the challenges. These are the results it leaves out, and the details behind the ones it shows.
 
-## 5.1 Routine vs opportunistic insiders did not replicate
+## 5.1 The pipeline in numbers
+
+- **Full run:** phases 1–4 for 2015–2025 ran on YARN in 35 min 49 s and wrote 779 MB of silver, gold and MapReduce output.
+- **MapReduce check:** the Hadoop Streaming labels were recomputed independently in Spark SQL, with 0 mismatches.
+- **Returns:** abnormal return = the stock's return minus SPY's over the same window. 430,401 8-Ks have a priced ticker. A material 8-K is the top 10% of 5-day moves, |ar_5| ≥ 16.6%.
+- **Data quality:** 123,724 trades flagged `split_adjusted` (correct prices against split-adjusted closes), 32,561 `price_outlier` and 798 `value_outlier` trades kept but excluded from returns.
+
+## 5.2 Routine vs opportunistic insiders did not replicate
 
 Phases 5a and 5b tested the classic result that opportunistic insiders' trades predict returns better than routine ones. Over 2018–2025, none of the 24 trade-level differences (2 trade types × 6 return measures × mean/median) has a 95% confidence interval that excludes zero. The calendar-time portfolios give a spread of −0.00% a month for purchases (t = −0.01) and −0.10% for sales (t = −0.53). Better benchmarks (an equal-weighted index and a market model) and separate labels for purchases and sales do not change the answer. So the label carries little weight in the alert score.
 
 ![Median 60-day abnormal return by label and trade type, with insider-bootstrap 95% CIs (Phase 5a)](../runs/phase5a_chart.png){width=5.6}
 
-## 5.2 Where the timing edge is
+## 5.3 Where the timing edge is
 
 The placebo test moves every cluster of trades (same issuer, day and direction) to a random day within ±365 days, 100 times, and recomputes the same metrics. Real trades are followed by a material 8-K **less** often than random dates (5.38% vs 6.71%, z = −23.4). The gap is largest for earnings 8-Ks, which is what blackout windows produce. But when big news does follow, insiders are on the right side more often. By group, the edge over the random-date baseline is:
 
@@ -119,7 +128,13 @@ The placebo test moves every cluster of trades (same issuer, day and direction) 
 
 ![Direction match, real vs placebo, by breakdown (Phase 5c)](../runs/phase5c_breakdown.png){width=5.6}
 
-## 5.3 10b5-1 plans: age, and the 2023 rule
+## 5.4 Trading around earnings (blackout windows)
+
+![Trading activity around earnings vs random dates, before and after the 2023 rule (Phase 5g)](../runs/phase5g_earnings.png){width=6.3}
+
+Non-plan trades (orange) fall to about a third of the chance rate in the 20 trading days before earnings and rise to about twice chance just after: the blackout-window pattern. Plan trades (blue) are much flatter, because plans may trade during blackouts.
+
+## 5.5 10b5-1 plans: age, and the 2023 rule
 
 Phase 5d built a plan flag from Form 4 footnotes that covers both periods. It finds 89% of the plan checkboxes that filers ticked after April 2023. Phase 5e parsed the plan adoption date for 52% of the 520,394 plan-flagged trades. Measured with each company weighted equally, plans 30–89 days old show a +10.8 pp edge [+5.8, +15.7], above mature plans of 180+ days (+6.3 pp). Plans 90–179 days old do about as well (+10.2 pp), though, so a clean age gradient is not proven. Plans under 90 days old fell from 49,376 trades before April 2023 to 2,034 after, which shows the cooling-off rule working.
 
@@ -129,11 +144,17 @@ Phase 5g added post-trade returns. After 2023, plan sales are followed by return
 
 ![Plan vs non-plan, before and after 2023: returns and issuer-weighted timing edge (Phase 5g)](../runs/phase5g_plan.png){width=6.3}
 
-## 5.4 Are flagged trades followed by larger moves?
+## 5.6 Predicting news at trade time (ML model)
+
+![Precision among the top k% of 2023–2025 test trades (Phase 6)](../runs/phase6_chart.png){width=6.3}
+
+On the 2023–2025 test set, the gradient-boosted trees model has ROC-AUC 0.789. Its top 5% of trades are followed by favorable material news 24.7% of the time, against a 5.84% base rate. Its strongest features describe the stock and the news calendar (volatility, share price, recent filings, days since the last earnings 8-K), not the insider. The part of `rule_score` known at trade time does no better than chance (ROC-AUC 0.48).
+
+## 5.7 Are flagged trades followed by larger moves?
 
 Flagged trades (strong alerts) are followed by a signed 60-day abnormal return of +25.0%, against +0.9% for all other trades: a gap of +24.1 pp [+21.8, +26.5]. But the flag requires a material 8-K in the trade's direction, and that move sits inside the window. Once the linked 8-K's own 5-day move is removed, the gap is **−0.03 pp** [−2.43, +2.30]. The flags find trades placed before big news. They don't find trades that keep paying off beyond it.
 
-## 5.5 Flag counts
+## 5.8 Flag counts
 
 `gold/summary_counts` counts flags per company, year, event type, role and trade direction:
 
@@ -145,7 +166,7 @@ Flagged trades (strong alerts) are followed by a signed 60-day abnormal return o
 | Role | Officers 1,905 (2.6 per 1,000); directors 765; 10% owners 486 (3.6 per 1,000, the highest rate) |
 | Company | 8,758 companies. Top: eXp World (104 trades in 24 filings), Appian (97), International Seaways (90) |
 
-## 5.6 Storage: the space test and Iceberg
+## 5.9 Storage: the space test and Iceberg
 
 Prof. Patel's space test duplicated the 2.5 GB of source zips on the master, extracted them to 13 GB (1,011,633 files) and copied the zips and price/insider files into HDFS:
 
@@ -162,7 +183,7 @@ The Iceberg comparison wrote `alerts_v2` and `trade_returns` (1,209,950 rows eac
 | `alerts_v2` | 110.9 MB, 87 files | 107.3 MB, 44 files | 0.44 s vs 0.23 s |
 | `trade_returns` | 190.6 MB, 5,632 files | 102.5 MB, 44 files | 6.33 s vs 0.14 s |
 
-## 5.7 Live vs batch scores
+## 5.10 Live vs batch scores
 
 The Kafka replay of March 2025 streamed 10,449 trades and 16,434 8-Ks in 328 s. Results:
 
@@ -217,19 +238,7 @@ Data lands in a read-only `raw/` zone on HDFS, is cleaned by Spark into silver t
 
 Real trades (blue line) match the direction of the following material 8-K 51.7% of the time. The 100 placebo runs cluster around 43–46% (clustered mean 44.2%).
 
-## 8.3 Trading around earnings
-
-![Trading activity around earnings vs random dates, before and after the 2023 rule (Phase 5g)](../runs/phase5g_earnings.png){width=6.3}
-
-Non-plan trades (orange) fall to about a third of the chance rate in the 20 trading days before earnings and rise to about twice chance just after: the blackout-window pattern. Plan trades (blue) are much flatter, because plans may trade during blackouts.
-
-## 8.4 Predicting news at trade time
-
-![Precision among the top k% of 2023–2025 test trades (Phase 6)](../runs/phase6_chart.png){width=6.3}
-
-On the 2023–2025 test set, the gradient-boosted trees model has ROC-AUC 0.789. Its top 5% of trades are followed by favorable material news 24.7% of the time, against a 5.84% base rate. Its strongest features describe the stock and the news calendar (volatility, share price, recent filings, days since the last earnings 8-K), not the insider. The part of `rule_score` known at trade time does no better than chance (ROC-AUC 0.48).
-
-## 8.5 The SEC cases
+## 8.3 The SEC cases
 
 ![Ontrak (left) and Comtech (right) case timelines (Phase 5f)](../runs/phase5f_cases.png){width=6.3}
 
@@ -237,7 +246,7 @@ On the 2023–2025 test set, the gradient-boosted trees model has ROC-AUC 0.789.
 
 **Comtech.** Ken Peterman made no Form 4 trades near the March 2024 news. **DWAC.** Bruce Garelick never reported a trade. Neither case can be caught from Form 4 data.
 
-## 8.6 The dashboard
+## 8.4 The dashboard
 
 The Streamlit dashboard has five pages:
 
@@ -253,7 +262,7 @@ The Streamlit dashboard has five pages:
 
 ![Dashboard: Company timeline](../runs/dashboard/4_company_timeline.png){width=4.6}
 
-## 8.7 LLM labels for 8-Ks
+## 8.5 LLM labels for 8-Ks
 
 A hosted model labelled 300 sampled 8-Ks with an event type, a sentiment, a materiality call and a one-line summary. The model answered as `gemini-3.5-flash-lite`. The free tier meant the actual cost was $0; at paid prices the run would cost about $0.21.
 
