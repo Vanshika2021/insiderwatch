@@ -234,7 +234,9 @@ def page_overview():
                      go.Scatter(x=by["year"], y=by["strong"], name="Strong alerts", yaxis="y2",
                                 mode="lines+markers", line=dict(color="#e76f51"))])
     fig.update_layout(height=320, margin=dict(l=10, r=10, t=30, b=10), title="Trades and strong alerts per year",
-                      yaxis=dict(title="Trades"), yaxis2=dict(title="Strong alerts", overlaying="y", side="right"),
+                      yaxis=dict(title="Trades", rangemode="tozero"),
+                      yaxis2=dict(title="Strong alerts", overlaying="y", side="right", rangemode="tozero",
+                                  tickmode="auto", showgrid=False),
                       legend=dict(orientation="h", y=-0.2))
     st.plotly_chart(fig, use_container_width=True)
     st.caption(f"Data backend: {get_store().backend}. Export built {m.get('built_utc', 'unknown')}.")
