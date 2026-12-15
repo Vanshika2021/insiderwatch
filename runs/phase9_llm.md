@@ -9,6 +9,7 @@
   - A one-line `summary`.
 - **How the labels are checked.**
   - **Blind hand labels.** A random 75 of the 300 are labelled by hand on a sheet that shows no LLM answers, item codes or returns.
+    In this run the sheet was labelled by Claude Opus 5.5.
   - **SEC item codes.** For example, item 2.02 should come out as earnings.
   - **Our own stock-reaction data.** The price-based `material` flag and the sign of the 5-day abnormal return, from `gold/event_returns`.
 - **Why it is small.** The proposal planned to label all 800k 8-Ks with an open model on Ray/vLLM. The NYU Dataproc cluster has no GPU, so that is out:
@@ -73,16 +74,89 @@ The same definitions are in `jobs/llm/prompt_v1.txt`. Leave a cell empty if you 
 
 ## Results
 
+### Run notes (Dec 14, 2026)
+
+- **Who did what.** Deeksha built the pipeline and the tests. Rithwik ran it on the cluster (export, sample, fetch, label, sheet, evaluate) and evaluated the results.
+- **Reference labels.** The 75 sheet labels were done by Claude Opus 5.5, blind to Gemini's answers. Section 1 is therefore model-vs-model agreement; treat it as an upper bound.
+- **Model actually used.** The run requested `gemini-2.5-flash`, but the API answered every one of the 300 requests with `gemini-3.5-flash-lite`, as logged in `model_version`. There were no thinking tokens.
+- **EDGAR.** All 300 of 300 filings were downloaded, using 800 requests in about 19 minutes at no more than 5 requests a second.
+- **Tokens and cost.** The run used 549,868 input and 18,981 output tokens, including the 5-filing trial. The API key was on Google's free tier, so the **actual cost was $0**. At the paid Standard prices for Gemini 3.5 Flash-Lite ($0.30 per 1M input, $2.50 per 1M output) the same run would cost about **$0.21**. Free-tier inputs may be used by Google to improve its products; the inputs here are public SEC filings.
+
+**What the numbers say, honestly**
+
+- **Event type is good.** 89% agreement with the reference labels (κ 0.87). Against the SEC item codes, which do not depend on either model, it matches 93% of the 185 filings that have a definite item type: 100% of earnings filings, 97% of exec-change filings and 83% of 1.01 agreements. Most 1.01 "misses" are credit agreements, which the prompt defines as financing. Nearly all disagreements are filings in the catch-all "other" class: investor days, earnings-date notices and rights-plan or charter amendments.
+- **Sentiment and materiality are weak.** Agreement is 84% (κ 0.66) for sentiment and 83% (κ 0.62) for materiality. That is only 15 and 9 points above always answering "neutral" and "no".
+- **Materiality barely tracks the stock price.** Gemini calls 128 of 300 filings material, but only 29 of the 300 stocks moved materially. 15% of the filings it called material moved, against 6% of those it did not. Its sentiment had the right sign for 10 of 16 material moves (62.5%), too few filings to tell apart from a coin flip.
+- **Bottom line.** These labels are good enough to tag what kind of event an 8-K is. They are not good enough to predict whether it will move the stock.
+
 The block below is written by `evaluate.py`.
 
 <!-- RESULTS:START -->
-Not run yet. The pipeline has been tested end to end on fake data with the keyword-based `--backend mock`. It has not yet been run on real filings.
+### Coverage
+
+Sampled 8-Ks: **300**. Labelled ok: **300**, no text downloaded: 0, model errors: 0. Model version(s): `gemini-3.5-flash-lite` (300). Prompt: prompt_v1 (83c8e54a71c2). Temperature: 0.0. Mean input: 1,833 tokens.
+
+### 1. Hand labels vs LLM
+
+Hand-labelled filings: **75** of 75 on the sheet (75 also have an LLM label).
+
+| Field | n | LLM = hand | Accuracy | 95% CI | Cohen's κ | Always-majority baseline |
+|---|---:|---:|---:|---:|---:|---:|
+| event_type | 75 | 67 | **89.3%** | 80%–94% | 0.87 | 25.3% (exec change) |
+| sentiment | 75 | 63 | **84.0%** | 74%–91% | 0.66 | 69.3% (neutral) |
+| material | 75 | 62 | **82.7%** | 73%–90% | 0.62 | 73.3% (no) |
+
+**event_type confusion matrix** (rows: hand label, columns: LLM label)
+
+| hand \ LLM | earnings | M&A/agreement | exec change | financing | legal/regulatory | restructuring | other | total |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **earnings** | 14 | · | 1 | · | · | · | · | 15 |
+| **M&A/agreement** | · | 13 | · | · | · | · | · | 13 |
+| **exec change** | · | · | 19 | · | · | · | · | 19 |
+| **financing** | · | · | · | 11 | · | · | · | 11 |
+| **legal/regulatory** | · | · | · | · | 1 | · | · | 1 |
+| **restructuring** | · | · | · | · | · | 1 | · | 1 |
+| **other** | 2 | 2 | · | 1 | 1 | 1 | 8 | 15 |
+
+**event_type disagreements**
+
+- CVS HEALTH Corp (2023-12-05, items 7.01,9.01): hand **other**, LLM **financing**. LLM summary: CVS Health held its 2023 Investor Day, reiterating 2023 guidance, initiating 2024 projections, announcing a 10% dividend increase, and introducing new business models.
+- ICF International, Inc. (2020-07-06, items 2.02,9.01): hand **other**, LLM **earnings**. LLM summary: ICF International announced it will release its second quarter 2020 financial results and host a conference call on August 4, 2020.
+- Aurora Innovation, Inc. (2025-05-08, items 2.02,5.02,9.01): hand **earnings**, LLM **exec change**. LLM summary: Aurora Innovation announced the departure of its co-founder and Chief Product Officer Sterling Anderson, alongside reporting its first quarter 2025 financial results.
+- Aptevo Therapeutics Inc. (2022-11-04, items 1.01,3.03,9.01): hand **other**, LLM **M&A/agreement**. LLM summary: Aptevo Therapeutics entered into Amendment No. 2 to its Rights Agreement, extending the final expiration date to November 4, 2023.
+- National Vision Holdings, Inc. (2020-04-07, items 7.01,9.01): hand **other**, LLM **restructuring**. LLM summary: National Vision provided a COVID-19 update announcing temporary store closures, associate furloughs, and expense reduction initiatives.
+- JAKKS PACIFIC INC (2019-09-23, items 5.03,9.01): hand **other**, LLM **M&A/agreement**. LLM summary: JAKKS Pacific amended its Certificate of Designations to extend the deadline for entering into a definitive acquisition agreement to October 15, 2019.
+- LM FUNDING AMERICA, INC. (2024-09-25, items 2.02,9.01): hand **other**, LLM **earnings**. LLM summary: LM Funding America reported its Bitcoin production and mining operational updates for the month ended August 31, 2024.
+- Tarsus Pharmaceuticals, Inc. (2022-05-03, items 8.01): hand **other**, LLM **legal/regulatory**. LLM summary: Tarsus Pharmaceuticals updated the risk factors in its Form 10-K related to clinical drug development and commercialization of its product candidates.
+
+### 2. SEC item codes vs event_type
+
+| Labels | Filings with a definite item type | Label matches an item type | Share |
+|---|---:|---:|---:|
+| LLM (all labelled) | 185 | 172 | **93.0%** |
+| Hand (blind sheet) | 50 | 44 | 88.0% |
+
+By sampling bucket (LLM): agreement_1.01 83.3% of 60; earnings_2.02 100.0% of 60; exec_5.02 96.7% of 60; rest 80.0% of 5.
+
+LLM event_type counts: earnings 63, M&A/agreement 44, exec change 64, financing 66, legal/regulatory 14, restructuring 4, other 45.
+
+
+### 3. Stock reaction vs material and sentiment
+
+| LLM material \ price | material move | no material move |
+|---|---:|---:|
+| yes | 19 | 109 |
+| no | 10 | 162 |
+
+Agreement 60.3% of 300. Of the 29 filings whose stock moved materially, the LLM called 65.5% material. Sentiment had the same sign as the 5-day abnormal return for 10 of 16 material moves with a non-neutral sentiment (62.5%; 50% = coin flip).
+
+
 <!-- RESULTS:END -->
 
 ## Limitations
 
 - **Small sample.** With 75 hand labels, a 95% confidence interval on an accuracy of about 80% is roughly ±9 points. Per-class numbers for rare types (restructuring, legal/regulatory) rest on a handful of filings.
-- **One labeller.** The hand labels are one person's judgment. `sentiment` and `material` are subjective, so some disagreement is expected even between two people.
+- **Model reference labels.** The sheet was labelled by Claude Opus 5.5, not people, so two models can share the same mistakes. `sentiment` and `material` are subjective anyway.
 - **Item codes are an imperfect check.** One 8-K can carry several items, and 7.01/8.01 can mean anything, so those filings are left out of the item-code check. The hand labels' own agreement with item codes is shown next to the LLM's for scale.
 - **Truncated input.** The model sees about 10,000 characters per filing. News buried deep in a long filing can be missed.
 - **Stock reaction is not ground truth.** A filing can move the stock for other reasons on the same days, such as market news or other filings. Earnings releases often come with guidance that matters more than the headline.
