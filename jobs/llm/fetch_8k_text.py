@@ -1,4 +1,4 @@
-"""Phase 9, step 2: download each sampled 8-K from EDGAR and turn it into the text the model will read.
+"""Phase 10, step 2: download each sampled 8-K from EDGAR and turn it into the text the model will read.
 
 Per filing: the -index.htm page, the main 8-K document, and the EX-99.1 press release when there is one (else the
 first EX-99.x). SEC rules: a User-Agent with a name and email, and at most 10 requests/second (we use 5 by default).
@@ -7,7 +7,7 @@ Every download is cached under --cache (one folder per accession), so a rerun ne
 Output (--out, JSON lines, one per filing): accession_number, main_url, ex_url, main_chars, ex_chars, input_chars,
 status ("ok" / "no_main_doc" / "error: ...") and text (what the model sees: llm_lib.build_input).
 
-  python3 jobs/llm/fetch_8k_text.py --sample runs/phase9_llm/sample_8ks.csv \
+  python3 jobs/llm/fetch_8k_text.py --sample runs/phase10_llm/sample_8ks.csv \
     --user-agent "NYU CS-GY6513 dr3956@nyu.edu" --cache ~/iw_llm/edgar_cache --out ~/iw_llm/texts.jsonl
 """
 import argparse
@@ -102,7 +102,7 @@ def fetch_one(f, row, max_main, max_ex):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sample", default="runs/phase9_llm/sample_8ks.csv")
+    ap.add_argument("--sample", default="runs/phase10_llm/sample_8ks.csv")
     ap.add_argument("--user-agent", required=True, help="name + email, e.g. 'NYU CS-GY6513 dr3956@nyu.edu'")
     ap.add_argument("--cache", default="~/iw_llm/edgar_cache")
     ap.add_argument("--out", default="~/iw_llm/texts.jsonl")

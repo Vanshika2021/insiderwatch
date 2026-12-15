@@ -1,4 +1,4 @@
-"""Phase 9, step 1b: stratified random sample of 8-Ks (fixed seed), by item-code bucket and year.
+"""Phase 10, step 1b: stratified random sample of 8-Ks (fixed seed), by item-code bucket and year.
 
 Buckets (llm_lib.bucket, first match wins): earnings_2.02, agreement_1.01, exec_5.02, other_8.01 (only 8.01 with
 7.01/9.01) and rest (every other item mix, e.g. 2.01 deals, 2.03/3.02 financing, 5.07 votes, 2.05 restructuring).
@@ -6,7 +6,7 @@ Within a bucket the quota is spread evenly over the years; years that run short 
 Only original 8-Ks (not 8-K/A) with item codes, and by default only those with a 5-day return, are eligible,
 so the price check in evaluate.py covers every sampled filing.
 
-  python3 jobs/llm/sample_8ks.py --list ~/iw_llm/8k_list.csv --out runs/phase9_llm/sample_8ks.csv
+  python3 jobs/llm/sample_8ks.py --list ~/iw_llm/8k_list.csv --out runs/phase10_llm/sample_8ks.csv
 """
 import argparse
 import csv
@@ -68,7 +68,7 @@ def stratified(rows, per_bucket, seed):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--list", required=True, help="CSV from export_8k_list.py")
-    ap.add_argument("--out", default="runs/phase9_llm/sample_8ks.csv")
+    ap.add_argument("--out", default="runs/phase10_llm/sample_8ks.csv")
     ap.add_argument("--per-bucket", type=int, default=60)
     ap.add_argument("--seed", type=int, default=6513)
     ap.add_argument("--start-year", type=int, default=2015)

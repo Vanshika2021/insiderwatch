@@ -1,4 +1,4 @@
-# Phase 9: LLM labels for 8-K filings (small scale)
+# Phase 10: LLM labels for 8-K filings (small scale)
 
 ## Summary in plain English
 
@@ -22,10 +22,10 @@
 
 ```
 silver_events + gold/event_returns ──► export_8k_list.py (Spark) ──► ~/iw_llm/8k_list.csv
-     ──► sample_8ks.py (seed 6513) ──► runs/phase9_llm/sample_8ks.csv (300 rows)
+     ──► sample_8ks.py (seed 6513) ──► runs/phase10_llm/sample_8ks.csv (300 rows)
      ──► fetch_8k_text.py (EDGAR, cached) ──► ~/iw_llm/texts.jsonl
-     ──► label_8ks.py (Gemini, temperature 0, prompt_v1.txt) ──► runs/phase9_llm/llm_labels.{csv,parquet}
-     ──► make_hand_sheet.py ──► runs/phase9_llm/hand_labels.csv (filled in by hand)
+     ──► label_8ks.py (Gemini, temperature 0, prompt_v1.txt) ──► runs/phase10_llm/llm_labels.{csv,parquet}
+     ──► make_hand_sheet.py ──► runs/phase10_llm/hand_labels.csv (filled in by hand)
      ──► evaluate.py ──► results block below
 ```
 
@@ -51,11 +51,11 @@ scripts/run_llm_labels.sh fetch
 read -s GEMINI_API_KEY && export GEMINI_API_KEY     # the key is never written to a file or the repo
 IW_LLM_MODEL=gemini-2.5-flash scripts/run_llm_labels.sh label   # a wrong model name prints the models your key can use
 scripts/run_llm_labels.sh sheet
-# fill in runs/phase9_llm/hand_labels.csv (event_type, sentiment, material), then
+# fill in runs/phase10_llm/hand_labels.csv (event_type, sentiment, material), then
 scripts/run_llm_labels.sh evaluate
 ```
 
-`.gitignore` skips `*.csv`, `*.parquet` and `*.txt`, so the small result files (`runs/phase9_llm/*`, `jobs/llm/prompt_v1.txt`) are committed with `git add -f`. The downloaded filings and texts stay in `~/iw_llm/`, outside the repo.
+`.gitignore` skips `*.csv`, `*.parquet` and `*.txt`, so the small result files (`runs/phase10_llm/*`, `jobs/llm/prompt_v1.txt`) are committed with `git add -f`. The downloaded filings and texts stay in `~/iw_llm/`, outside the repo.
 
 Everything after `export` uses only the Python standard library, so it runs with the system `python3` (pyarrow is used for the Parquet copy if it is there). A trial run on the first 5 filings: `scripts/run_llm_labels.sh fetch --limit 5`, then `label --limit 5`.
 
@@ -77,14 +77,14 @@ The same definitions are in `jobs/llm/prompt_v1.txt`. Leave a cell empty if you 
 ### Run notes (Dec 14, 2026)
 
 - **Who did what.** Deeksha built the pipeline and the tests. Rithwik ran it on the cluster (export, sample, fetch, label, sheet, evaluate) and evaluated the results.
-- **Reference labels.** The 75 sheet labels were done by Claude Opus 5.5, blind to Gemini's answers. Section 1 is therefore model-vs-model agreement; treat it as an upper bound.
+- **Reference labels.** The 75 sheet labels were done by Claude Opus 5.5, blind to Gemini's answers. Section 1 is therefore agreement between two models, not accuracy: a mistake both models make still counts as agreement.
 - **Model actually used.** The run requested `gemini-2.5-flash`, but the API answered every one of the 300 requests with `gemini-3.5-flash-lite`, as logged in `model_version`. There were no thinking tokens.
 - **EDGAR.** All 300 of 300 filings were downloaded, using 800 requests in about 19 minutes at no more than 5 requests a second.
 - **Tokens and cost.** The run used 549,868 input and 18,981 output tokens, including the 5-filing trial. The API key was on Google's free tier, so the **actual cost was $0**. At the paid Standard prices for Gemini 3.5 Flash-Lite ($0.30 per 1M input, $2.50 per 1M output) the same run would cost about **$0.21**. Free-tier inputs may be used by Google to improve its products; the inputs here are public SEC filings.
 
 **What the numbers say, honestly**
 
-- **Event type is good.** 89% agreement with the reference labels (κ 0.87). Against the SEC item codes, which do not depend on either model, it matches 93% of the 185 filings that have a definite item type: 100% of earnings filings, 97% of exec-change filings and 83% of 1.01 agreements. Most 1.01 "misses" are credit agreements, which the prompt defines as financing. Nearly all disagreements are filings in the catch-all "other" class: investor days, earnings-date notices and rights-plan or charter amendments.
+- **Event type is good.** Against the SEC item codes, which do not depend on either model, Gemini's event type matches **93%** of the 185 filings that have a definite item type: 100% of earnings filings, 97% of exec-change filings and 83% of 1.01 agreements. Most 1.01 "misses" are credit agreements, which the prompt defines as financing. It also agrees with the Claude reference labels on 89% of the 75 (κ 0.87). Nearly all of those disagreements are filings in the catch-all "other" class: investor days, earnings-date notices and rights-plan or charter amendments.
 - **Sentiment and materiality are weak.** Agreement is 84% (κ 0.66) for sentiment and 83% (κ 0.62) for materiality. That is only 15 and 9 points above always answering "neutral" and "no".
 - **Materiality barely tracks the stock price.** Gemini calls 128 of 300 filings material, but only 29 of the 300 stocks moved materially. 15% of the filings it called material moved, against 6% of those it did not. Its sentiment had the right sign for 10 of 16 material moves (62.5%), too few filings to tell apart from a coin flip.
 - **Bottom line.** These labels are good enough to tag what kind of event an 8-K is. They are not good enough to predict whether it will move the stock.
@@ -96,11 +96,11 @@ The block below is written by `evaluate.py`.
 
 Sampled 8-Ks: **300**. Labelled ok: **300**, no text downloaded: 0, model errors: 0. Model version(s): `gemini-3.5-flash-lite` (300). Prompt: prompt_v1 (83c8e54a71c2). Temperature: 0.0. Mean input: 1,833 tokens.
 
-### 1. Hand labels vs LLM
+### 1. Claude reference labels vs LLM
 
-Hand-labelled filings: **75** of 75 on the sheet (75 also have an LLM label).
+Reference-labelled filings: **75** of 75 on the sheet (75 also have an LLM label).
 
-| Field | n | LLM = hand | Accuracy | 95% CI | Cohen's κ | Always-majority baseline |
+| Field | n | LLM = hand | Agreement | 95% CI | Cohen's κ | Always-majority baseline |
 |---|---:|---:|---:|---:|---:|---:|
 | event_type | 75 | 67 | **89.3%** | 80%–94% | 0.87 | 25.3% (exec change) |
 | sentiment | 75 | 63 | **84.0%** | 74%–91% | 0.66 | 69.3% (neutral) |
@@ -134,7 +134,7 @@ Hand-labelled filings: **75** of 75 on the sheet (75 also have an LLM label).
 | Labels | Filings with a definite item type | Label matches an item type | Share |
 |---|---:|---:|---:|
 | LLM (all labelled) | 185 | 172 | **93.0%** |
-| Hand (blind sheet) | 50 | 44 | 88.0% |
+| Claude reference (blind sheet) | 50 | 44 | 88.0% |
 
 By sampling bucket (LLM): agreement_1.01 83.3% of 60; earnings_2.02 100.0% of 60; exec_5.02 96.7% of 60; rest 80.0% of 5.
 
@@ -157,6 +157,7 @@ Agreement 60.3% of 300. Of the 29 filings whose stock moved materially, the LLM 
 
 - **Small sample.** With 75 hand labels, a 95% confidence interval on an accuracy of about 80% is roughly ±9 points. Per-class numbers for rare types (restructuring, legal/regulatory) rest on a handful of filings.
 - **Model reference labels.** The sheet was labelled by Claude Opus 5.5, not people, so two models can share the same mistakes. `sentiment` and `material` are subjective anyway.
+- The proposal planned 200 hand labels; we used 75 labels from a second model (Claude Opus) because of time.
 - **Item codes are an imperfect check.** One 8-K can carry several items, and 7.01/8.01 can mean anything, so those filings are left out of the item-code check. The hand labels' own agreement with item codes is shown next to the LLM's for scale.
 - **Truncated input.** The model sees about 10,000 characters per filing. News buried deep in a long filing can be missed.
 - **Stock reaction is not ground truth.** A filing can move the stock for other reasons on the same days, such as market news or other filings. Earnings releases often come with guidance that matters more than the headline.

@@ -1,13 +1,13 @@
-"""Phase 9, step 4a: a blank sheet for blind hand labelling of a random subset of the sample.
+"""Phase 10, step 4a: a blank sheet for blind hand labelling of a random subset of the sample.
 
 The sheet has no LLM answers, no item codes and no stock returns, so the hand labels are independent of what is
 being checked. Each row has the EDGAR link; --texts also writes a Markdown file with the exact text the model read,
 so you can label from the same input (open the link when the excerpt is not enough).
 
-  python3 jobs/llm/make_hand_sheet.py --sample runs/phase9_llm/sample_8ks.csv --texts ~/iw_llm/texts.jsonl \
-    --n 75 --out runs/phase9_llm/hand_labels.csv
+  python3 jobs/llm/make_hand_sheet.py --sample runs/phase10_llm/sample_8ks.csv --texts ~/iw_llm/texts.jsonl \
+    --n 75 --out runs/phase10_llm/hand_labels.csv
 
-Fill in event_type, sentiment and material with the values listed in runs/phase9_llm.md (case does not matter;
+Fill in event_type, sentiment and material with the values listed in runs/phase10_llm.md (case does not matter;
 y/n and pos/neg/neu are accepted). Leave a cell empty if you cannot tell; it is then left out of that field's score.
 """
 import argparse
@@ -34,11 +34,11 @@ def pick(rows, ok_accessions, n, seed):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sample", default="runs/phase9_llm/sample_8ks.csv")
+    ap.add_argument("--sample", default="runs/phase10_llm/sample_8ks.csv")
     ap.add_argument("--texts", default="~/iw_llm/texts.jsonl")
     ap.add_argument("--n", type=int, default=75)
     ap.add_argument("--seed", type=int, default=6514)
-    ap.add_argument("--out", default="runs/phase9_llm/hand_labels.csv")
+    ap.add_argument("--out", default="runs/phase10_llm/hand_labels.csv")
     ap.add_argument("--texts-md", default="~/iw_llm/hand_label_texts.md")
     a = ap.parse_args()
 
@@ -67,7 +67,7 @@ def main():
     if texts:
         a.texts_md = os.path.expanduser(a.texts_md)
         with open(a.texts_md, "w", encoding="utf-8") as f:
-            f.write("# Phase 9 hand labels: the text the model read\n\nAllowed values: event_type = "
+            f.write("# Phase 10 hand labels: the text the model read\n\nAllowed values: event_type = "
                     + ", ".join(llm_lib.EVENT_TYPES) + "; sentiment = positive, negative, neutral; "
                     "material = yes, no.\n")
             for i, r in enumerate(chosen, 1):

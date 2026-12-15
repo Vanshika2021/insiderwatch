@@ -1,4 +1,4 @@
-"""Phase 9, step 4b: how good are the LLM labels?
+"""Phase 10, step 4b: how good are the LLM labels?
 
 1. Hand labels vs LLM (the blind sheet): accuracy per field with a 95% Wilson interval, Cohen's kappa, the score of
    always guessing the most common hand label (a baseline), and the event_type confusion matrix.
@@ -8,7 +8,7 @@
 3. Stock reaction vs LLM: LLM "material" against our price-based `material` flag (|ar_5| above the 90th percentile),
    and LLM sentiment against the sign of the 5-day abnormal return for filings with a material move.
 
-  python3 jobs/llm/evaluate.py --md runs/phase9_llm.md
+  python3 jobs/llm/evaluate.py --md runs/phase10_llm.md
 """
 import argparse
 import csv
@@ -80,9 +80,9 @@ def hand_section(hand, labels):
     if not filled:
         return "Hand labels: the sheet is not filled in yet.\n", []
 
-    out = [f"Hand-labelled filings: **{len(filled)}** of {len(hand)} on the sheet "
+    out = [f"Reference-labelled filings: **{len(filled)}** of {len(hand)} on the sheet "
            f"({sum(r['accession_number'] in lab for r in filled)} also have an LLM label).\n",
-           "| Field | n | LLM = hand | Accuracy | 95% CI | Cohen's κ | Always-majority baseline |",
+           "| Field | n | LLM = hand | Agreement | 95% CI | Cohen's κ | Always-majority baseline |",
            "|---|---:|---:|---:|---:|---:|---:|"]
     pairs_ev, disagreements = [], []
     for f in llm_lib.LABEL_FIELDS:
@@ -134,7 +134,7 @@ def items_section(labels, hand_filled, sample):
             hn += 1
             hk += r["event_type"] in exp
     if hn:
-        out.append(f"| Hand (blind sheet) | {hn} | {hk} | {pct(hk, hn)} |")
+        out.append(f"| Claude reference (blind sheet) | {hn} | {hk} | {pct(hk, hn)} |")
     out.append("\nBy sampling bucket (LLM): " + "; ".join(
         f"{b} {pct(v[1], v[0])} of {v[0]}" for b, v in sorted(by_bucket.items())) + ".\n")
     dist = Counter(r["event_type"] for r in lab)
@@ -184,9 +184,9 @@ def coverage(sample, labels):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sample", default="runs/phase9_llm/sample_8ks.csv")
-    ap.add_argument("--labels", default="runs/phase9_llm/llm_labels.csv")
-    ap.add_argument("--hand", default="runs/phase9_llm/hand_labels.csv")
+    ap.add_argument("--sample", default="runs/phase10_llm/sample_8ks.csv")
+    ap.add_argument("--labels", default="runs/phase10_llm/llm_labels.csv")
+    ap.add_argument("--hand", default="runs/phase10_llm/hand_labels.csv")
     ap.add_argument("--md", default="", help="markdown file whose RESULTS block is replaced")
     a = ap.parse_args()
     sample, labels, hand = read_csv(a.sample), read_csv(a.labels), read_csv(a.hand)
@@ -195,7 +195,7 @@ def main():
     if any(r.get("model_version") == "mock" for r in labels):
         print("WARNING: these are MOCK labels (pipeline test), not model output", file=sys.stderr)
     hand_md, filled = hand_section(hand, labels)
-    md = ("### Coverage\n\n" + coverage(sample, labels) + "\n### 1. Hand labels vs LLM\n\n" + hand_md +
+    md = ("### Coverage\n\n" + coverage(sample, labels) + "\n### 1. Claude reference labels vs LLM\n\n" + hand_md +
           "\n### 2. SEC item codes vs event_type\n\n" + items_section(labels, filled, sample) +
           "\n### 3. Stock reaction vs material and sentiment\n\n" + price_section(labels, sample))
     print(md)

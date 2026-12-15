@@ -1,4 +1,4 @@
-"""Phase 9, step 1: export the 8-K list (one row per 8-K) as CSV for sampling.
+"""Phase 10, step 1: export the 8-K list (one row per 8-K) as CSV for sampling.
 
 Reads silver_events and gold/event_returns (read only) and writes one CSV with a header to a NEW folder, by default
 iw_llm/8k_list in your own HDFS home (a relative path), so no shared table is touched. Columns:

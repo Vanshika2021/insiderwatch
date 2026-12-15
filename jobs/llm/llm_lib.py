@@ -1,6 +1,6 @@
-"""Phase 9 shared helpers: 8-K item codes, EDGAR index parsing, HTML to text, prompt building and label validation.
+"""Phase 10 shared helpers: 8-K item codes, EDGAR index parsing, HTML to text, prompt building and label validation.
 
-Standard library only, so every Phase 9 script runs on the cluster master with the system python3 (no pip install).
+Standard library only, so every Phase 10 script runs on the cluster master with the system python3 (no pip install).
 """
 import hashlib
 import json

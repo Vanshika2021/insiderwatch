@@ -1,4 +1,4 @@
-"""jobs/llm (Phase 9): EDGAR index parsing, HTML to text, input building, sampling, label validation, the
+"""jobs/llm (Phase 10): EDGAR index parsing, HTML to text, input building, sampling, label validation, the
 hand-label reader, item-code expectations and the small stats. Standard library only: no Spark, no network."""
 import io
 import json

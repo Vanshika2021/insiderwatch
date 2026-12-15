@@ -1,4 +1,4 @@
-"""Phase 9, step 3: label each downloaded 8-K with a hosted LLM (Gemini API), temperature 0, fixed prompt.
+"""Phase 10, step 3: label each downloaded 8-K with a hosted LLM (Gemini API), temperature 0, fixed prompt.
 
 Reads texts.jsonl from fetch_8k_text.py and the sample CSV, sends prompt_v1.txt filled in with the filing text, and
 asks for JSON that must match a schema (event_type / sentiment / material from fixed lists, plus a summary). Every
@@ -128,7 +128,7 @@ def write_outputs(raw_rows, out_csv):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--texts", default="~/iw_llm/texts.jsonl")
-    ap.add_argument("--sample", default="runs/phase9_llm/sample_8ks.csv")
+    ap.add_argument("--sample", default="runs/phase10_llm/sample_8ks.csv")
     ap.add_argument("--prompt", default=llm_lib.DEFAULT_PROMPT)
     ap.add_argument("--backend", choices=["gemini", "mock"], default="gemini")
     ap.add_argument("--model", default="gemini-2.5-flash")
@@ -137,7 +137,7 @@ def main():
     ap.add_argument("--retries", type=int, default=3)
     ap.add_argument("--limit", type=int, default=0, help="label only the first N filings (trial run)")
     ap.add_argument("--raw", default="~/iw_llm/labels_raw.jsonl")
-    ap.add_argument("--out-csv", default="runs/phase9_llm/llm_labels.csv")
+    ap.add_argument("--out-csv", default="runs/phase10_llm/llm_labels.csv")
     ap.add_argument("--price-in", type=float, default=0.0, help="$ per 1M input tokens, for the cost line")
     ap.add_argument("--price-out", type=float, default=0.0, help="$ per 1M output (incl. thinking) tokens")
     a = ap.parse_args()
