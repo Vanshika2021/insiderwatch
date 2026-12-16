@@ -85,6 +85,25 @@ flowchart LR
 | gold | `event_returns`, `trade_returns`, `alerts`, `alerts_by_filing`, `plan_flags`, `plan_age`, `alerts_v2`, `*_returns_supplement` | `jobs/returns.py`, `jobs/alerts.py`, `jobs/analysis/plan_*.py`, `jobs/alerts_v2.py`, `jobs/prices_supplement.py` |
 | serving | `export/dashboard/` → Streamlit app; Kafka topics → `stream/alerts` | `jobs/export_dashboard.py`, `dashboard/`, `jobs/stream/` |
 
+## How the code works
+
+The pipeline is a chain of Spark and MapReduce jobs. Each one reads the previous layer from HDFS and writes a new table, so any step can be rerun on its own. Every phase's method and results are written up in `runs/`.
+
+| Phase | What the code does | Main code | Write-up |
+|---|---|---|---|
+| Load | Downloads the SEC and Stooq files (identifying itself to SEC, under 10 requests a second) and lays them out read-only under HDFS `raw/` | `scripts/download_missing.sh`, `scripts/load_hdfs.sh` | – |
+| 1. Clean | Joins the Form 4 tables into one row per open-market purchase or sale, keeps the latest amendment, maps each company to a ticker, and flags prices that don't match the close | `jobs/ingest_clean.py`, `jobs/tickers.py` | `phase1.md` |
+| 2. Routine labels | A Hadoop Streaming job groups trades by insider and labels each year routine, opportunistic or insufficient history from the three prior years | `jobs/export_mr_input.py`, `jobs/mr/` | `phase2.md` |
+| 3. Events and returns | Builds every 8-K with its item codes, and measures each 8-K's and each trade's return minus the market's | `jobs/build_events.py`, `jobs/returns.py` | `phase3.md` |
+| 4. Alerts | Links each trade to the company's next 8-K within 30 trading days; adds a rule score (event, timing, size, role, history, 10b5-1) and an Isolation Forest anomaly score | `jobs/alerts.py`, `jobs/alerts_v2.py` | `phase4.md` |
+| 5. Analyses | Replication of routine vs opportunistic (5a–5b), the random-date placebo test (5c), 10b5-1 plans before and after 2023 (5d, 5e, 5g), SEC case lookups and fixes (5d, 5f), trading around earnings (5g) | `jobs/analysis/` | `phase5*.md` |
+| 6. ML model | Predicts at filing time whether a favorable material 8-K follows, with a leak-free label and a time split | `jobs/analysis/phase6_model.py` | `phase6.md` |
+| 7. Full run | Runs phases 1–4 for 2015–2025 on YARN | `scripts/run_full.sh` | `phase7.md` |
+| 8. Streaming | Replays a month of filings through Kafka; Spark Structured Streaming scores each trade when it is filed and updates it when the 8-K's move is known | `jobs/stream/` | `phase8_kafka.md` |
+| 9. Checks | Disk-usage (space) test, Iceberg vs Parquet, flag counts, returns after flagged trades | `scripts/space_test.sh`, `jobs/analysis/summary_counts.py`, `flag_returns.py`, `iceberg_test.py` | `phase9_checks.md` |
+| 10. LLM labels | Samples 300 8-Ks, downloads their text from EDGAR, labels each with a hosted LLM and compares the labels with SEC item codes, reference labels and the stock's move | `jobs/llm/` | `phase10_llm.md` |
+| Serving | Exports a slim copy of the scored trades, 8-Ks and prices for a Streamlit dashboard | `jobs/export_dashboard.py`, `dashboard/` | `dashboard/README.md` |
+
 ## HDFS layout
 
 All raw data lives under `/user/va2652_nyu_edu/insider/raw/`:
@@ -153,6 +172,7 @@ Method, why the live score differs from the batch `rule_score`, and results: `ru
 - `jobs/analysis/phase6_model.py`: Phase 6 trade-time model (logistic regression and GBT, time split) to `shared/full/gold/phase6/`. Run it with `scripts/run_phase6.sh` on the master. `jobs/analysis/phase6_check.py` adds concentration and per-cluster metrics, and `jobs/analysis/phase6_chart.py` draws the chart. Results are in `runs/phase6.md`.
 - `jobs/analysis/phase5g_earnings.py`, `jobs/analysis/phase5g_plan_returns.py`: Phase 5g, trading around earnings (blackout windows) and 10b5-1 plan trades before vs after 2023 (timing and post-trade returns). Run with `scripts/run_phase5g.sh` on the master; results are in `runs/phase5g.md`.
 - `jobs/analysis/summary_counts.py`, `jobs/analysis/flag_returns.py`, `jobs/analysis/iceberg_test.py`: Phase 9: flag counts per company / year / event type / role (`gold/summary_counts`), returns after flagged vs other trades, and Iceberg (runtime package) vs Parquet size and read time. Run with `scripts/run_eval.sh`; `scripts/space_test.sh` is the disk-usage (space) test. Results: `runs/phase9_checks.md`.
+- `jobs/llm/`: Phase 10, LLM labels for a stratified sample of 300 8-Ks (event type, sentiment, materiality, summary) with the Gemini API, checked against SEC item codes, blind reference labels and the stock's move. Run one step at a time with `scripts/run_llm_labels.sh`; results in `runs/phase10_llm.md`.
 - `jobs/checks/alerts_summary.py`: score distributions, top 20 by each score, top-500 overlap.
 - `jobs/checks/returns_verify.py`: recomputes sample returns by hand and summarizes the gold tables.
 - `jobs/checks/routine_summary.py`: label counts per year for `routine/`, a Spark SQL recomputation of the reducer rule, and example insiders.
@@ -175,6 +195,8 @@ python3 -m venv ~/.venvs/iw && ~/.venvs/iw/bin/pip install -r tests/requirements
 | `tests/test_alerts_v2.py` | `jobs/alerts_v2.py`: `plan`, `young_plan` (< 90 days), `materiality_unknown` and its neutral weight, the v2 discount / young-plan points, `strong_alert` |
 | `tests/test_phase5g.py` | `jobs/analysis/phase5g_*.py`: 2.02 earnings dates, earnings calendar and windows, plan groups and the 2023-02-27 split, null-safe winsorizing, the joint insider / issuer bootstrap |
 | `tests/test_eval.py` | `jobs/analysis/summary_counts.py`, `flag_returns.py`: flag definitions, event-type dimension, company label by CIK, counts, signed returns |
+| `tests/test_llm_labels.py` | `jobs/llm/`: EDGAR index parsing, HTML to text, input building, sampling, label validation, the reference-label reader, cache and User-Agent (no network) |
+| `tests/test_phase6.py` | `jobs/analysis/phase6_model.py`: the label rule and its 1–30 trading-day window, 8-K history counted only once known, price features ending the day before the trade, and a ban on post-trade features |
 | `tests/test_plan_age.py` | `jobs/analysis/plan_age.py` date parser: the 10 examples in `runs/phase5e.md`, every date format, adopted / modified / dropped keywords, the 100-character window, the known "election made on" miss |
 
 `jobs/alerts_v2.py` was refactored for testing (`add_plan_columns`, `unknown_event_weight`, `rescore_v2`); its output is unchanged.
